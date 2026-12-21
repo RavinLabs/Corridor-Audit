@@ -153,7 +153,7 @@ const VerdictBanner = defineComponent({
 							</span>
 							<span
 								className={cn(
-									"inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide",
+									"inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide",
 									toneBadgeClasses(props.tone),
 								)}
 							>
@@ -246,7 +246,7 @@ const FxSpreadCard = defineComponent({
 					</div>
 					<span
 						className={cn(
-							"rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-bold",
+							"rounded-lg border px-2.5 py-0.5 font-mono text-[11px] font-bold",
 							toneBadgeClasses(severity),
 						)}
 					>

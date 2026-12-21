@@ -68,10 +68,6 @@ export function OpenUILiveView({
 	const [viewMode, setViewMode] = useState<ViewMode>("ui")
 	const [openuiResponse, setOpenuiResponse] = useState<string>("")
 	const [rawText, setRawText] = useState<string>("")
-	const [sourceKind, setSourceKind] = useState<string>("demo-dataset")
-	const [engineKind, setEngineKind] = useState<"live-llm" | "fallback-synthesizer">("fallback-synthesizer")
-	const [engineProvider, setEngineProvider] = useState<string>("")
-	const [fallbackReason, setFallbackReason] = useState<string>("")
 	const [resolvedCaseId, setResolvedCaseId] = useState<string>("")
 	const [isStreaming, setIsStreaming] = useState(false)
 	const [burning, setBurning] = useState(false)
@@ -148,16 +144,10 @@ export function OpenUILiveView({
 							| { type: "delta"; text: string }
 							| { type: "done" }
 						if (evt.type === "meta") {
-							setSourceKind(evt.source)
 							setResolvedCaseId(evt.caseId)
 							setRawText(evt.rawText)
-							if (evt.engine) setEngineKind(evt.engine)
-							setEngineProvider(evt.provider ?? "")
-							setFallbackReason("")
 						} else if (evt.type === "engine") {
-							setEngineKind(evt.engine)
-							if (evt.provider) setEngineProvider(evt.provider)
-							setFallbackReason(evt.reason ?? "")
+							// engine metadata kept internal
 						} else if (evt.type === "replace") {
 							acc = evt.text
 							setOpenuiResponse(acc)
@@ -258,7 +248,14 @@ export function OpenUILiveView({
 		[casesMap, onResolveBreakpoint, resolvedCaseId],
 	)
 
-	const availableCases = caseOrder.map((id) => casesMap[id]).filter(Boolean)
+	const seenIds = new Set<string>()
+	const availableCases = caseOrder
+		.map((id) => casesMap[id])
+		.filter((c): c is CaseStreamEntry => {
+			if (!c || seenIds.has(c.caseId)) return false
+			seenIds.add(c.caseId)
+			return true
+		})
 
 	return (
 		<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
@@ -267,34 +264,13 @@ export function OpenUILiveView({
 				<div className="flex flex-wrap items-center justify-between gap-4">
 					<div className="space-y-1.5">
 						<div className="flex flex-wrap items-center gap-2">
-							<span className="inline-flex items-center gap-1.5 rounded-full border border-[#225b51] bg-[#0d2725] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#75e4c7]">
+							<span className="inline-flex items-center gap-1.5 rounded-lg border border-[#225b51] bg-[#0d2725] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#75e4c7]">
 								<Sparkles className="h-3 w-3" />
 								OpenUI Lang · Streaming
 							</span>
-							<span className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-950/50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-orange-300">
+							<span className="inline-flex items-center gap-1.5 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-orange-300">
 								<Flame className="h-3 w-3" />
 								Burn The Chat
-							</span>
-							<span className="rounded-full border border-[#243642] bg-[#0d141b] px-2.5 py-0.5 font-mono text-[10px] text-[#8fa4ac]">
-								source: {sourceKind}
-							</span>
-							{resolvedCaseId && (
-								<span className="rounded-full border border-[#225b51]/70 bg-[#0d2725]/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#75e4c7]">
-									showing: {resolvedCaseId}
-								</span>
-							)}
-							<span
-								title={fallbackReason || undefined}
-								className={cn(
-									"rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold",
-									engineKind === "live-llm"
-										? "border-emerald-500/40 bg-emerald-950/60 text-emerald-300"
-										: "border-[#674b23] bg-[#2c2111]/70 text-[#f0c77f]",
-								)}
-							>
-								{engineKind === "live-llm"
-									? `engine: live-llm (${engineProvider})`
-									: `engine: fallback${fallbackReason ? ` · ${fallbackReason}` : ""}`}
 							</span>
 						</div>
 						<h1 className="text-xl font-extrabold tracking-tight text-white">
@@ -420,14 +396,14 @@ export function OpenUILiveView({
 									setSelectedCaseId("")
 									void runStream(qp.prompt, qp.mode, "")
 								}}
-								className="rounded-full border border-[#243642] bg-[#080d12] px-3 py-1 text-[11px] font-semibold text-[#a8bcc3] transition-colors hover:border-[#75e4c7]/60 hover:text-white"
+								className="rounded-lg border border-[#243642] bg-[#080d12] px-3 py-1 text-[11px] font-semibold text-[#a8bcc3] transition-colors hover:border-[#75e4c7]/60 hover:text-white"
 							>
 								{qp.label}
 							</button>
 						))}
 					</div>
 					{flaggedCount > 0 && (
-						<span className="rounded-full border border-red-500/40 bg-red-950/60 px-2.5 py-0.5 text-[11px] font-bold text-red-200">
+						<span className="rounded-lg border border-red-500/40 bg-red-950/60 px-2.5 py-0.5 text-[11px] font-bold text-red-200">
 							{flaggedCount} fee{flaggedCount === 1 ? "" : "s"} flagged for dispute
 						</span>
 					)}
