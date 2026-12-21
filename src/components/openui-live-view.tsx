@@ -71,6 +71,7 @@ export function OpenUILiveView({
 	const [thinkingText, setThinkingText] = useState<string>("")
 	const [showThinking, setShowThinking] = useState<boolean>(true)
 	const [rawText, setRawText] = useState<string>("")
+	const [chatLiveStreamed, setChatLiveStreamed] = useState<boolean>(false)
 	const thinkingEndRef = useRef<HTMLDivElement | null>(null)
 	const [resolvedCaseId, setResolvedCaseId] = useState<string>("")
 	const [isStreaming, setIsStreaming] = useState(false)
@@ -98,6 +99,7 @@ export function OpenUILiveView({
 			nextPrompt: string,
 			mode?: "case" | "fx" | "approvals" | "compare",
 			overrideCaseId?: string,
+			outputMode: "openui" | "chat" = "openui",
 		) => {
 			abortRef.current?.abort()
 			const controller = new AbortController()
@@ -105,10 +107,16 @@ export function OpenUILiveView({
 
 			setError(null)
 			setIsStreaming(true)
-			setOpenuiResponse("")
+			if (outputMode === "chat") {
+				setRawText("")
+				setChatLiveStreamed(true)
+			} else {
+				setOpenuiResponse("")
+				setRawText("")
+				setChatLiveStreamed(false)
+			}
 			setThinkingText("")
 			setShowThinking(true)
-			setRawText("")
 			setFlaggedCount(0)
 
 			try {
@@ -118,6 +126,7 @@ export function OpenUILiveView({
 					body: JSON.stringify({
 						prompt: nextPrompt,
 						mode,
+						outputMode,
 						caseId: overrideCaseId !== undefined ? (overrideCaseId || undefined) : (selectedCaseId || undefined),
 					}),
 					signal: controller.signal,
@@ -130,6 +139,7 @@ export function OpenUILiveView({
 				const decoder = new TextDecoder()
 				let buffer = ""
 				let acc = ""
+				let chatAcc = ""
 				let thoughtAcc = ""
 
 				while (true) {
@@ -158,18 +168,22 @@ export function OpenUILiveView({
 									reason?: string
 							  }
 							| { type: "thinking"; text: string }
+							| { type: "chat_delta"; text: string }
 							| { type: "replace"; text: string }
 							| { type: "delta"; text: string }
 							| { type: "done" }
 						if (evt.type === "meta") {
 							setResolvedCaseId(evt.caseId)
-							setRawText(evt.rawText)
+							if (outputMode === "openui") setRawText(evt.rawText)
 						} else if (evt.type === "engine") {
 							// engine metadata kept internal
 						} else if (evt.type === "thinking") {
 							thoughtAcc += evt.text
 							setThinkingText(thoughtAcc)
 							thinkingEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+						} else if (evt.type === "chat_delta") {
+							chatAcc += evt.text
+							setRawText(chatAcc)
 						} else if (evt.type === "replace") {
 							acc = evt.text
 							setOpenuiResponse(acc)
@@ -177,7 +191,7 @@ export function OpenUILiveView({
 							acc += evt.text
 							setOpenuiResponse(acc)
 						} else if (evt.type === "done") {
-							if (acc.trim()) setShowThinking(false)
+							if (acc.trim() || chatAcc.trim()) setShowThinking(false)
 						}
 					}
 				}
@@ -336,7 +350,12 @@ export function OpenUILiveView({
 							</button>
 							<button
 								type="button"
-								onClick={() => setViewMode("raw")}
+								onClick={() => {
+									setViewMode("raw")
+									if (!chatLiveStreamed) {
+										void runStream(prompt, undefined, selectedCaseId || undefined, "chat")
+									}
+								}}
 								className={cn(
 									"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
 									viewMode === "raw"
@@ -370,7 +389,7 @@ export function OpenUILiveView({
 				<form
 					onSubmit={(e) => {
 						e.preventDefault()
-						void runStream(prompt)
+						void runStream(prompt, undefined, undefined, viewMode === "raw" ? "chat" : "openui")
 					}}
 					className="flex flex-wrap items-center gap-2"
 				>
@@ -410,12 +429,12 @@ export function OpenUILiveView({
 						{isStreaming ? (
 							<>
 								<RefreshCw className="h-3.5 w-3.5 animate-spin" />
-								Streaming…
+								Streaming...
 							</>
 						) : (
 							<>
 								<Play className="h-3.5 w-3.5" />
-								Stream UI
+								{viewMode === "raw" ? "Stream Chat" : "Stream UI"}
 							</>
 						)}
 					</button>
@@ -531,6 +550,19 @@ export function OpenUILiveView({
 								Burn this into OpenUI
 							</button>
 						</div>
+						{isStreaming && (
+							<div className="overflow-hidden rounded-xl border border-[#3a2b14] bg-[#0b1218]">
+								<div className="flex items-center gap-2 px-3.5 py-2 text-[11px] font-semibold text-[#f0c77f]">
+									<span className="h-2 w-2 animate-pulse rounded-full bg-[#f0c77f]" />
+									{rawText ? "Streaming plain-text LLM response..." : "Model thinking in real time..."}
+								</div>
+								{thinkingText && (
+									<div className="max-h-32 overflow-y-auto border-t border-[#3a2b14] bg-[#080d12] px-3.5 py-2 font-mono text-[11px] leading-relaxed text-[#9cb0b7] whitespace-pre-wrap">
+										{thinkingText}
+									</div>
+								)}
+							</div>
+						)}
 						<div className="text-sm leading-relaxed text-[#e6dac4]">
 							{rawText ? (
 								<MarkdownContent markdown={rawText} />

@@ -12,6 +12,7 @@ interface OpenUIRequestBody {
 	prompt?: string
 	caseId?: string
 	mode?: "case" | "fx" | "approvals" | "compare"
+	outputMode?: "openui" | "chat"
 }
 
 function q(value: string): string {
@@ -378,10 +379,14 @@ Rules:
 - Pick the best components for the user's question (e.g. include CorridorBarChart for comparisons, FxSpreadCard for FX questions, SettlementGateCard for approval/decision questions).
 - Every string must be valid double-quoted JSON string syntax. Every statement goes on its own line.`
 
+const TYPICAL_CHAT_SYSTEM_PROMPT = `You are a helpful cross-border payment reconciliation assistant.
+Answer the user's question in normal conversational text (markdown paragraphs and bold labels).
+Do NOT output OpenUI Lang or code blocks. Use only the facts in the JSON context. Never invent numbers. Do not use em-dashes.`
+
 async function streamFromLiveLLM(
 	config: ActiveProviderConfig,
-	userPrompt: string,
-	caseContextJson: string,
+	systemPrompt: string,
+	userContent: string,
 	onDelta: (text: string) => void,
 	onThinking: (text: string) => void,
 	signal: AbortSignal,
@@ -391,11 +396,8 @@ async function streamFromLiveLLM(
 	const combinedSignal = AbortSignal.any([signal, timeoutController.signal])
 
 	const messages = [
-		{ role: "system", content: OPENUI_SYSTEM_PROMPT },
-		{
-			role: "user",
-			content: `User question: ${userPrompt}\n\nCase data JSON:\n${caseContextJson}\n\nEmit ONLY the OpenUI Lang program starting with root = AuditStack([...], "md").`,
-		},
+		{ role: "system", content: systemPrompt },
+		{ role: "user", content: userContent },
 	]
 
 	let fullText = ""
@@ -414,7 +416,7 @@ async function streamFromLiveLLM(
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
-					systemInstruction: { parts: [{ text: OPENUI_SYSTEM_PROMPT }] },
+					systemInstruction: { parts: [{ text: systemPrompt }] },
 					contents: [{ role: "user", parts: [{ text: messages[1].content }] }],
 					generationConfig: { temperature: 0.2, maxOutputTokens: 1600 },
 				}),
@@ -471,7 +473,7 @@ async function streamFromLiveLLM(
 					max_tokens: 1600,
 					temperature: 0.2,
 					stream: true,
-					system: OPENUI_SYSTEM_PROMPT,
+					system: systemPrompt,
 					messages: [{ role: "user", content: messages[1].content }],
 				}),
 				signal: combinedSignal,
@@ -585,6 +587,7 @@ export async function POST(request: Request) {
 	const body = (await request.json().catch(() => ({}))) as OpenUIRequestBody
 	const prompt = (body.prompt || "Audit this corridor and show what needs my decision").trim()
 	const mode = detectMode(prompt, body.mode)
+	const outputMode: "openui" | "chat" = body.outputMode === "chat" ? "chat" : "openui"
 
 	let cases: SettlementCase[] = []
 	let source: "live-cases" | "demo-dataset" = "live-cases"
@@ -641,6 +644,54 @@ export async function POST(request: Request) {
 			let usedFallback = !hasLlmConfigured
 			let fallbackReason = hasLlmConfigured ? "" : "no API key configured"
 
+			if (outputMode === "chat") {
+				let usedChatFallback = !hasLlmConfigured
+				let chatFallbackReason = hasLlmConfigured ? "" : "no API key configured"
+				if (hasLlmConfigured && llmConfig) {
+					try {
+						send({
+							type: "thinking",
+							text: `Connected to ${providerLabel}. Streaming plain-text chat reply for ${caseId}...\n`,
+						})
+						const fullChat = await streamFromLiveLLM(
+							llmConfig,
+							TYPICAL_CHAT_SYSTEM_PROMPT,
+							`User question: ${prompt}\n\nCase data JSON:\n${JSON.stringify(contextPayload, null, 2).slice(0, 9000)}\n\nWrite a clear plain-text answer comparing all relevant numbers and recommendations.`,
+							(delta) => {
+								send({ type: "chat_delta", text: delta })
+							},
+							(thought) => {
+								send({ type: "thinking", text: thought })
+							},
+							request.signal,
+						)
+						if (!fullChat.trim()) {
+							usedChatFallback = true
+							chatFallbackReason = "LLM returned empty text"
+						}
+					} catch (err) {
+						usedChatFallback = true
+						chatFallbackReason = err instanceof Error ? err.message : "LLM request failed"
+					}
+				}
+				if (usedChatFallback) {
+					send({
+						type: "engine",
+						engine: "fallback-synthesizer",
+						provider: providerLabel,
+						reason: chatFallbackReason,
+					})
+					const chunks = rawText.match(/.{1,36}(\s|$)|\S+/g) ?? [rawText]
+					for (const chunk of chunks) {
+						send({ type: "chat_delta", text: chunk })
+						await new Promise((r) => setTimeout(r, 18))
+					}
+				}
+				send({ type: "done" })
+				controller.close()
+				return
+			}
+
 			if (hasLlmConfigured && llmConfig) {
 				let streamedSoFar = ""
 				try {
@@ -650,8 +701,8 @@ export async function POST(request: Request) {
 					})
 					const fullRaw = await streamFromLiveLLM(
 						llmConfig,
-						prompt,
-						JSON.stringify(contextPayload, null, 2).slice(0, 9000),
+						OPENUI_SYSTEM_PROMPT,
+						`User question: ${prompt}\n\nCase data JSON:\n${JSON.stringify(contextPayload, null, 2).slice(0, 9000)}\n\nEmit ONLY the OpenUI Lang program starting with root = AuditStack([...], "md").`,
 						(delta) => {
 							streamedSoFar += delta
 							const cleaned = stripMarkdownFences(streamedSoFar)
