@@ -102,7 +102,7 @@ export function OpenUILiveView({
 					body: JSON.stringify({
 						prompt: nextPrompt,
 						mode,
-						caseId: overrideCaseId || selectedCaseId || undefined,
+						caseId: overrideCaseId !== undefined ? (overrideCaseId || undefined) : (selectedCaseId || undefined),
 					}),
 					signal: controller.signal,
 				})
@@ -250,6 +250,11 @@ export function OpenUILiveView({
 							<span className="rounded-full border border-[#243642] bg-[#0d141b] px-2.5 py-0.5 font-mono text-[10px] text-[#8fa4ac]">
 								source: {sourceKind}
 							</span>
+							{resolvedCaseId && (
+								<span className="rounded-full border border-[#225b51]/70 bg-[#0d2725]/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#75e4c7]">
+									showing: {resolvedCaseId}
+								</span>
+							)}
 						</div>
 						<h1 className="text-xl font-extrabold tracking-tight text-white">
 							Stop reading payment audit essays — answer with live UI
@@ -364,7 +369,8 @@ export function OpenUILiveView({
 								onClick={() => {
 									setPrompt(qp.prompt)
 									setViewMode("ui")
-									void runStream(qp.prompt, qp.mode)
+									setSelectedCaseId("")
+									void runStream(qp.prompt, qp.mode, "")
 								}}
 								className="rounded-full border border-[#243642] bg-[#080d12] px-3 py-1 text-[11px] font-semibold text-[#a8bcc3] transition-colors hover:border-[#75e4c7]/60 hover:text-white"
 							>

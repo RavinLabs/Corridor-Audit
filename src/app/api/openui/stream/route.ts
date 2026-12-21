@@ -167,8 +167,17 @@ function buildOpenUIProgram(
 	const analyses = cases.map(analyzeCase)
 	const target =
 		analyses.find((a) => a.caseId === selectedCaseId) ??
-		(mode === "fx" ? analyses.find((a) => a.isCrossCurrency) : undefined) ??
+		(mode === "fx"
+			? [...analyses].filter((a) => a.isCrossCurrency).sort((a, b) => b.spreadBps - a.spreadBps)[0]
+			: undefined) ??
+		(mode === "case"
+			? [...analyses].filter((a) => a.hasOurViolation).sort((a, b) => b.leakageMinor - a.leakageMinor)[0]
+			: undefined) ??
+		(mode === "approvals"
+			? [...analyses].filter((a) => a.tone === "bad" || a.tone === "warn").sort((a, b) => b.leakageMinor - a.leakageMinor)[0]
+			: undefined) ??
 		analyses.find((a) => a.tone === "bad") ??
+		[...analyses].sort((a, b) => b.leakageMinor - a.leakageMinor)[0] ??
 		analyses[0]
 
 	if (!target) {
