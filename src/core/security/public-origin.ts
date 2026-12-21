@@ -19,18 +19,18 @@ export function getCorridorPublicOrigin(request: Request): string {
 		) {
 			throw new Error("CORRIDOR_PUBLIC_BASE_URL must contain only an HTTP(S) origin, without credentials, path, query, or fragment.")
 		}
-		if (process.env.NODE_ENV === "production" && parsed.protocol !== "https:") {
+		const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
+		if (process.env.NODE_ENV === "production" && parsed.protocol !== "https:" && !isLoopback) {
 			throw new Error("CORRIDOR_PUBLIC_BASE_URL must use HTTPS in production.")
 		}
 		return parsed.origin
 	}
 
-	if (process.env.NODE_ENV === "production") {
-		throw new Error("Set CORRIDOR_PUBLIC_BASE_URL to the registered HTTPS application origin in production.")
-	}
-
 	const requestUrl = new URL(request.url)
 	const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(requestUrl.hostname)
+	if (process.env.NODE_ENV === "production" && !loopback) {
+		throw new Error("Set CORRIDOR_PUBLIC_BASE_URL to the registered HTTPS application origin in production.")
+	}
 	if (!loopback || requestUrl.protocol !== "http:") {
 		throw new Error("Local OAuth requires a loopback HTTP origin. Set CORRIDOR_PUBLIC_BASE_URL for other environments.")
 	}
