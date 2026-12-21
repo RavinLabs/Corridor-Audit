@@ -204,7 +204,7 @@ function buildOpenUIProgram(
 			tone: a.tone,
 		}))
 		const gateRows = sorted.slice(0, 5).map((a) => ({
-			item: `${a.caseId} — ${a.vendor}`,
+			item: `${a.caseId}: ${a.vendor}`,
 			expected: fmtMoney(a.invoicedMinor, a.srcCur),
 			charged: fmtMoney(a.leakageMinor, a.dstCur),
 			status: a.tone === "bad" ? "violation" : a.tone === "warn" ? "review" : "ok",
@@ -220,7 +220,7 @@ function buildOpenUIProgram(
 			`m3 = MetricTile("Top Leakage Case", ${q(sorted[0].caseId)}, ${q(sorted[0].corridor)}, ${q(sorted[0].tone)})`,
 			`chart = CorridorBarChart("Estimated Leakage by Corridor", "Ranked highest to lowest across loaded settlement cases", ${JSON.stringify(bars)})`,
 			`table = FeeAuditTable("Priority Case Queue", "PORTFOLIO", ${JSON.stringify(gateRows)})`,
-			`callout = CalloutNote("Recommended Next Step", ${q(`Prioritize ${sorted[0].caseId} (${sorted[0].verdict}) first — it accounts for ${fmtMoney(sorted[0].leakageMinor, sorted[0].dstCur)} in flagged variance across ${sorted[0].corridor}.`)}, "warn")`,
+			`callout = CalloutNote("Recommended Next Step", ${q(`Prioritize ${sorted[0].caseId} (${sorted[0].verdict}) first. It accounts for ${fmtMoney(sorted[0].leakageMinor, sorted[0].dstCur)} in flagged variance across ${sorted[0].corridor}.`)}, "warn")`,
 		].join("\n")
 
 		const rawText = [
@@ -307,7 +307,7 @@ function buildOpenUIProgram(
 			: `Should CorridorAudit release ${target.caseId} or open a recovery claim against the intermediary bank?`
 
 	const parts: string[] = [
-		`banner = VerdictBanner(${q(target.caseId)}, ${q(target.title)}, ${q(target.corridor)}, ${q(target.verdict)}, ${q(target.tone)}, ${q(fmtMoney(target.leakageMinor, target.dstCur))}, ${q(`Prompt: "${prompt}". Reconciled ${target.vendor} (${target.contractedBearer} clause) — invoiced ${fmtMoney(target.invoicedMinor, target.srcCur)} vs settled ${fmtMoney(target.settledMinor, target.dstCur)}.`)})`,
+		`banner = VerdictBanner(${q(target.caseId)}, ${q(target.title)}, ${q(target.corridor)}, ${q(target.verdict)}, ${q(target.tone)}, ${q(fmtMoney(target.leakageMinor, target.dstCur))}, ${q(`Prompt: "${prompt}". Reconciled ${target.vendor} (${target.contractedBearer} clause): invoiced ${fmtMoney(target.invoicedMinor, target.srcCur)} vs settled ${fmtMoney(target.settledMinor, target.dstCur)}.`)})`,
 		`kpis = AuditGrid([m1, m2, m3], 3)`,
 		`m1 = MetricTile("Invoiced Amount", ${q(fmtMoney(target.invoicedMinor, target.srcCur))}, ${q(`Clause: ${target.contractedBearer}`)}, "neutral")`,
 		`m2 = MetricTile("Net Settled", ${q(fmtMoney(target.settledMinor, target.dstCur))}, ${q(target.shortfallMinor > 0 ? `Shortfall ${fmtMoney(target.shortfallMinor, target.dstCur)}` : "Full principal observed")}, ${q(target.shortfallMinor > 0 ? "warn" : "ok")})`,
@@ -318,7 +318,7 @@ function buildOpenUIProgram(
 
 	if (mode === "fx" || target.isCrossCurrency) {
 		parts.push(
-			`fx = FxSpreadCard(${q(target.corridor)}, ${q(target.inferredMidRate.toFixed(4))}, ${q(target.appliedRate.toFixed(4))}, ${target.isCrossCurrency ? target.spreadBps : 0}, ${q(fmtMoney(target.isCrossCurrency ? target.fxLossMinor : 0, target.dstCur))}, "Frankfurter / ECB Reference", ${q(target.isCrossCurrency ? `Applied rate deviates by ${target.spreadBps} bps from interbank benchmark, exceeding the 50 bps policy threshold.` : `Same-currency ${target.corridor} settlement — no FX conversion markup applied on this leg.`)})`,
+			`fx = FxSpreadCard(${q(target.corridor)}, ${q(target.inferredMidRate.toFixed(4))}, ${q(target.appliedRate.toFixed(4))}, ${target.isCrossCurrency ? target.spreadBps : 0}, ${q(fmtMoney(target.isCrossCurrency ? target.fxLossMinor : 0, target.dstCur))}, "Frankfurter / ECB Reference", ${q(target.isCrossCurrency ? `Applied rate deviates by ${target.spreadBps} bps from interbank benchmark, exceeding the 50 bps policy threshold.` : `Same-currency ${target.corridor} settlement. No FX conversion markup applied on this leg.`)})`,
 		)
 		children.push("fx")
 	}
@@ -337,7 +337,7 @@ function buildOpenUIProgram(
 	const program = [`root = AuditStack([${children.join(", ")}], "md")`, ...parts].join("\n")
 
 	const rawText = [
-		`Sure! Here is a detailed text report for **${target.caseId} — ${target.title}** (${target.corridor}):`,
+		`Sure! Here is a detailed text report for **${target.caseId}: ${target.title}** (${target.corridor}):`,
 		"",
 		`The invoice from ${target.vendor} was issued for ${fmtMoney(target.invoicedMinor, target.srcCur)} under a contracted charge bearer clause of ${target.contractedBearer}. On the settlement leg, ${fmtMoney(target.settledMinor, target.dstCur)} was observed with charge bearer ${target.bearer}.`,
 		"",
@@ -356,7 +356,7 @@ function buildOpenUIProgram(
 }
 
 const OPENUI_SYSTEM_PROMPT = `You are CorridorAudit's Generative UI engine for the Burn The Chat (OpenUI Buildathon) app.
-Output ONLY valid OpenUI Lang statements — NO markdown fences, NO prose, NO explanations.
+Output ONLY valid OpenUI Lang statements. NO markdown fences, NO prose, NO explanations.
 First line MUST assign root:
 root = AuditStack([id1, id2, ...], "md")
 

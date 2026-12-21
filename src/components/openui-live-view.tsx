@@ -228,7 +228,7 @@ export function OpenUILiveView({
 						status: decision === "reject" ? "warn" : "ok",
 						message: hasPendingBreakpoint
 							? `Settlement Gate: ${decision.toUpperCase()} logged for ${caseId}${persisted ? " (persisted to breakpoint audit trail)" : ""}`
-							: `Settlement Gate: ${decision.toUpperCase()} recorded for ${caseId} (no active breakpoint waiting — logged in OpenUI session)`,
+							: `Settlement Gate: ${decision.toUpperCase()} recorded for ${caseId} (no active breakpoint waiting; logged in OpenUI session)`,
 					},
 					...prev.slice(0, 4),
 				])
@@ -274,7 +274,7 @@ export function OpenUILiveView({
 							</span>
 						</div>
 						<h1 className="text-xl font-extrabold tracking-tight text-white">
-							Stop reading payment audit essays — answer with live UI
+							Stop reading payment audit essays. Answer with live UI.
 						</h1>
 						<p className="max-w-2xl text-xs leading-relaxed text-[#9cb0b7]">
 							Ask any reconciliation question and watch <code className="rounded bg-[#111c24] px-1.5 py-0.5 font-mono text-[#75e4c7]">@openuidev/react-lang</code> stream interactive verdict cards, FX spread forensics, disputable fee tables, and one-click settlement approval gates.
@@ -362,7 +362,7 @@ export function OpenUILiveView({
 						type="text"
 						value={prompt}
 						onChange={(e) => setPrompt(e.target.value)}
-						placeholder="Ask CorridorAudit anything — e.g. 'Break down hidden FX fees'..."
+						placeholder="Ask CorridorAudit anything, e.g. 'Break down hidden FX fees'..."
 						className="h-9 min-w-[220px] flex-1 rounded-lg border border-[#243642] bg-[#080d12] px-3 text-xs text-white placeholder:text-[#667c85] focus:border-[#75e4c7] focus:outline-none"
 					/>
 					<button
