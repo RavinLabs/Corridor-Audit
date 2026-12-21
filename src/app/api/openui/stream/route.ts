@@ -4,6 +4,9 @@ import { initCorridorOrchestrator } from "@/runtime/orchestrator"
 import { authorizeCorridorRequest } from "@/core/security/authorization"
 import { PROVIDER_DEFAULTS, type ActiveProviderConfig } from "@/core/llm/providers"
 import type { SettlementCase } from "@/core/types"
+import { DEFAULT_WORKSPACE_ID, getCorridorDb } from "@/core/db/database"
+import { createStreamingParser, generateSystemPrompt, type ValidationError } from "@openuidev/lang-core"
+import OPENUI_LIBRARY_SPEC from "@/lib/openui-library-spec.json"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -13,10 +16,12 @@ interface OpenUIRequestBody {
 	caseId?: string
 	mode?: "case" | "fx" | "approvals" | "compare"
 	outputMode?: "openui" | "chat"
-}
-
-function q(value: string): string {
-	return JSON.stringify(value.replace(/\r?\n/g, " ").trim())
+	appContext?: {
+		openuiActionLog?: unknown[]
+		terminalEvents?: unknown[]
+		queueCaseIds?: string[]
+		selectedCaseAgentStreams?: unknown
+	}
 }
 
 function fmtMoney(minor: number | undefined, currency = "USD"): string {
@@ -160,226 +165,47 @@ function analyzeCase(c: SettlementCase) {
 	}
 }
 
-function buildOpenUIProgram(
-	prompt: string,
+function pickTargetCaseId(
 	mode: "case" | "fx" | "approvals" | "compare",
 	cases: SettlementCase[],
 	selectedCaseId?: string,
-): { program: string; rawText: string; caseId: string } {
+): string {
 	const analyses = cases.map(analyzeCase)
+	const byLeakage = (a: (typeof analyses)[number], b: (typeof analyses)[number]) => b.leakageMinor - a.leakageMinor
 	const target =
 		analyses.find((a) => a.caseId === selectedCaseId) ??
-		(mode === "fx"
-			? [...analyses].filter((a) => a.isCrossCurrency).sort((a, b) => b.spreadBps - a.spreadBps)[0]
-			: undefined) ??
-		(mode === "case"
-			? [...analyses].filter((a) => a.hasOurViolation).sort((a, b) => b.leakageMinor - a.leakageMinor)[0]
-			: undefined) ??
-		(mode === "approvals"
-			? [...analyses].filter((a) => a.tone === "bad" || a.tone === "warn").sort((a, b) => b.leakageMinor - a.leakageMinor)[0]
-			: undefined) ??
+		(mode === "fx" ? [...analyses].filter((a) => a.isCrossCurrency).sort((x, y) => y.spreadBps - x.spreadBps)[0] : undefined) ??
+		(mode === "case" ? [...analyses].filter((a) => a.hasOurViolation).sort(byLeakage)[0] : undefined) ??
+		(mode === "approvals" ? [...analyses].filter((a) => a.tone === "bad" || a.tone === "warn").sort(byLeakage)[0] : undefined) ??
 		analyses.find((a) => a.tone === "bad") ??
-		[...analyses].sort((a, b) => b.leakageMinor - a.leakageMinor)[0] ??
+		[...analyses].sort(byLeakage)[0] ??
 		analyses[0]
-
-	if (!target) {
-		const emptyProgram = [
-			`root = AuditStack([note], "md")`,
-			`note = CalloutNote("No settlement cases loaded", "Upload an MT103, CAMT.053, Wise CSV, or JSON case in Data Sources to stream an OpenUI reconciliation screen.", "warn")`,
-		].join("\n")
-		return {
-			program: emptyProgram,
-			rawText: "No settlement cases are currently available in CorridorAudit. Please upload a payment file first.",
-			caseId: "NONE",
-		}
-	}
-
-	if (mode === "compare") {
-		const sorted = [...analyses].sort((a, b) => b.leakageMinor - a.leakageMinor)
-		const totalLeakage = sorted.reduce((s, a) => s + a.leakageMinor, 0)
-		const flaggedCount = sorted.filter((a) => a.tone !== "ok").length
-		const bars = sorted.slice(0, 6).map((a) => ({
-			label: `${a.caseId} · ${a.corridor} (${a.verdict})`,
-			value: Math.max(100, a.leakageMinor),
-			displayValue: fmtMoney(a.leakageMinor, a.dstCur),
-			tone: a.tone,
-		}))
-		const gateRows = sorted.slice(0, 5).map((a) => ({
-			item: `${a.caseId}: ${a.vendor}`,
-			expected: fmtMoney(a.invoicedMinor, a.srcCur),
-			charged: fmtMoney(a.leakageMinor, a.dstCur),
-			status: a.tone === "bad" ? "violation" : a.tone === "warn" ? "review" : "ok",
-			note: a.verdict,
-		}))
-
-		const program = [
-			`root = AuditStack([banner, kpis, chart, table, callout], "md")`,
-			`banner = VerdictBanner("ALL CORRIDORS", "Cross-Border Corridor Leakage Overview", ${q(`${sorted.length} active cases`)}, ${q(`${flaggedCount} flagged`)}, ${q(flaggedCount > 0 ? "warn" : "ok")}, ${q(fmtMoney(totalLeakage, "EUR"))}, ${q(`Live synthesis across ${sorted.length} settlement cases responding to: "${prompt}". Ranked by estimated leakage and contract breach severity.`)})`,
-			`kpis = AuditGrid([m1, m2, m3], 3)`,
-			`m1 = MetricTile("Cases Audited", ${q(String(sorted.length))}, "MT103 · CAMT.053 · Wise CSV", "neutral")`,
-			`m2 = MetricTile("Flagged Exceptions", ${q(String(flaggedCount))}, "Require dispute or review", ${q(flaggedCount > 0 ? "bad" : "ok")})`,
-			`m3 = MetricTile("Top Leakage Case", ${q(sorted[0].caseId)}, ${q(sorted[0].corridor)}, ${q(sorted[0].tone)})`,
-			`chart = CorridorBarChart("Estimated Leakage by Corridor", "Ranked highest to lowest across loaded settlement cases", ${JSON.stringify(bars)})`,
-			`table = FeeAuditTable("Priority Case Queue", "PORTFOLIO", ${JSON.stringify(gateRows)})`,
-			`callout = CalloutNote("Recommended Next Step", ${q(`Prioritize ${sorted[0].caseId} (${sorted[0].verdict}) first. It accounts for ${fmtMoney(sorted[0].leakageMinor, sorted[0].dstCur)} in flagged variance across ${sorted[0].corridor}.`)}, "warn")`,
-		].join("\n")
-
-		const rawText = [
-			`Certainly! Here is a summary of your ${sorted.length} cross-border payment reconciliation cases:`,
-			"",
-			...sorted.map(
-				(a, i) =>
-					`${i + 1}. ${a.caseId} (${a.corridor}) for ${a.vendor}: Status is ${a.verdict}. Invoiced ${fmtMoney(a.invoicedMinor, a.srcCur)}, settled ${fmtMoney(a.settledMinor, a.dstCur)}, total estimated leakage ${fmtMoney(a.leakageMinor, a.dstCur)}.`,
-			),
-			"",
-			`In total, ${flaggedCount} of ${sorted.length} cases require review or dispute follow-up, representing ${fmtMoney(totalLeakage, "EUR")} in combined flagged variance. I recommend starting with ${sorted[0].caseId}. Let me know if you'd like me to elaborate!`,
-		].join("\n")
-
-		return { program, rawText, caseId: sorted[0].caseId }
-	}
-
-	const feeRows = [
-		...(target.hasOurViolation
-			? [
-					{
-						item: "Correspondent / Receiver Deduction (OUR breach)",
-						expected: fmtMoney(0, target.dstCur),
-						charged: fmtMoney(target.receiverFeeMinor, target.dstCur),
-						status: "violation",
-						note: `Contract requires ${target.contractedBearer}; beneficiary absorbed intermediary fee.`,
-					},
-				]
-			: []),
-		...(target.senderFeeMinor > 0
-			? [
-					{
-						item: "Sender Bank Wire Charge",
-						expected: fmtMoney(target.contractedBearer === "OUR" ? target.senderFeeMinor : 0, target.srcCur),
-						charged: fmtMoney(target.senderFeeMinor, target.srcCur),
-						status: "ok",
-						note: `Bearer code ${target.bearer} on outward instruction.`,
-					},
-				]
-			: []),
-		...(target.platformFeeMinor > 0
-			? [
-					{
-						item: "Platform Transfer Fee",
-						expected: fmtMoney(target.platformFeeMinor, target.srcCur),
-						charged: fmtMoney(target.platformFeeMinor, target.srcCur),
-						status: target.platformFeeMinor > 2500 ? "review" : "ok",
-						note: "Observed in settlement export.",
-					},
-				]
-			: []),
-		...(target.isCrossCurrency
-			? [
-					{
-						item: "Implicit FX Spread Markup",
-						expected: "0–35 bps",
-						charged: `${target.spreadBps} bps (${fmtMoney(target.fxLossMinor, target.dstCur)})`,
-						status: target.spreadBps >= 80 ? "violation" : target.spreadBps >= 35 ? "review" : "ok",
-						note: `Applied ${target.appliedRate.toFixed(4)} vs benchmark ${target.inferredMidRate.toFixed(4)}.`,
-					},
-				]
-			: []),
-	]
-
-	if (feeRows.length === 0) {
-		feeRows.push({
-			item: "Settlement Reconciliation Variance",
-			expected: fmtMoney(target.invoicedMinor, target.srcCur),
-			charged: fmtMoney(target.shortfallMinor, target.dstCur),
-			status: target.shortfallMinor > 0 ? "review" : "ok",
-			note: target.shortfallMinor > 0 ? "Shortfall detected vs invoice total." : "Clean settlement with no hidden fee deductions.",
-		})
-	}
-
-	const recommendedAction =
-		target.tone === "bad"
-			? "Reject & Open Dispute for Fee/FX Recovery"
-			: target.tone === "warn"
-				? "Hold for Compliance & Treasury Review"
-				: "Approve Settlement & Archive Evidence"
-
-	const gatePrompt =
-		mode === "approvals"
-			? `Pending breakpoint decision for ${target.caseId} (${target.vendor}). Confirm action to log against the immutable audit trail.`
-			: `Should CorridorAudit release ${target.caseId} or open a recovery claim against the intermediary bank?`
-
-	const parts: string[] = [
-		`banner = VerdictBanner(${q(target.caseId)}, ${q(target.title)}, ${q(target.corridor)}, ${q(target.verdict)}, ${q(target.tone)}, ${q(fmtMoney(target.leakageMinor, target.dstCur))}, ${q(`Prompt: "${prompt}". Reconciled ${target.vendor} (${target.contractedBearer} clause): invoiced ${fmtMoney(target.invoicedMinor, target.srcCur)} vs settled ${fmtMoney(target.settledMinor, target.dstCur)}.`)})`,
-		`kpis = AuditGrid([m1, m2, m3], 3)`,
-		`m1 = MetricTile("Invoiced Amount", ${q(fmtMoney(target.invoicedMinor, target.srcCur))}, ${q(`Clause: ${target.contractedBearer}`)}, "neutral")`,
-		`m2 = MetricTile("Net Settled", ${q(fmtMoney(target.settledMinor, target.dstCur))}, ${q(target.shortfallMinor > 0 ? `Shortfall ${fmtMoney(target.shortfallMinor, target.dstCur)}` : "Full principal observed")}, ${q(target.shortfallMinor > 0 ? "warn" : "ok")})`,
-		`m3 = MetricTile("Charge Bearer", ${q(target.bearer)}, ${q(target.hasOurViolation ? "Mismatch vs OUR clause" : "Matches contract")}, ${q(target.hasOurViolation ? "bad" : "ok")})`,
-	]
-
-	const children = ["banner", "kpis"]
-
-	if (mode === "fx" || target.isCrossCurrency) {
-		parts.push(
-			`fx = FxSpreadCard(${q(target.corridor)}, ${q(target.inferredMidRate.toFixed(4))}, ${q(target.appliedRate.toFixed(4))}, ${target.isCrossCurrency ? target.spreadBps : 0}, ${q(fmtMoney(target.isCrossCurrency ? target.fxLossMinor : 0, target.dstCur))}, "Frankfurter / ECB Reference", ${q(target.isCrossCurrency ? `Applied rate deviates by ${target.spreadBps} bps from interbank benchmark, exceeding the 50 bps policy threshold.` : `Same-currency ${target.corridor} settlement. No FX conversion markup applied on this leg.`)})`,
-		)
-		children.push("fx")
-	}
-
-	parts.push(`fees = FeeAuditTable("Fee & Leakage Breakdown", ${q(target.caseId)}, ${JSON.stringify(feeRows)})`)
-	children.push("fees")
-
-	parts.push(`evidence = EvidenceList("Source-Linked Audit Trail", ${JSON.stringify(target.evidenceItems)})`)
-	children.push("evidence")
-
-	parts.push(
-		`gate = SettlementGateCard(${q(target.caseId)}, ${q(gatePrompt)}, ${q(recommendedAction)}, ${q(fmtMoney(target.leakageMinor, target.dstCur))})`,
-	)
-	children.push("gate")
-
-	const program = [`root = AuditStack([${children.join(", ")}], "md")`, ...parts].join("\n")
-
-	const rawText = [
-		`Sure! Here is a detailed text report for **${target.caseId}: ${target.title}** (${target.corridor}):`,
-		"",
-		`The invoice from ${target.vendor} was issued for ${fmtMoney(target.invoicedMinor, target.srcCur)} under a contracted charge bearer clause of ${target.contractedBearer}. On the settlement leg, ${fmtMoney(target.settledMinor, target.dstCur)} was observed with charge bearer ${target.bearer}.`,
-		"",
-		target.hasOurViolation
-			? `**Important finding:** Because this transfer specifies **OUR**, the beneficiary should not have absorbed receiver-side charges. However, ${fmtMoney(target.receiverFeeMinor, target.dstCur)} was deducted by an intermediary/receiving institution, which represents an OUR-fee clause violation.`
-			: target.isCrossCurrency
-				? `**FX analysis:** The applied bank rate of ${target.appliedRate.toFixed(4)} represents an estimated ${target.spreadBps} bps markup relative to the ${target.inferredMidRate.toFixed(4)} benchmark rate, costing approximately ${fmtMoney(target.fxLossMinor, target.dstCur)}.`
-				: `**Fee summary:** Total observed transfer/platform fees amount to ${fmtMoney(target.totalFeesMinor, target.dstCur)} with a net variance of ${fmtMoney(target.shortfallMinor, target.dstCur)}.`,
-		"",
-		`Evidence citations were inspected from ${target.evidenceItems.map((e) => `${e.sourceType}:${e.recordId}`).join(", ")}.`,
-		"",
-		`**Recommended action:** ${recommendedAction}. Please let me know if you would like me to draft a bank dispute email or explain any of these line items further!`,
-	].join("\n")
-
-	return { program, rawText, caseId: target.caseId }
+	return target?.caseId ?? "NONE"
 }
 
-const OPENUI_SYSTEM_PROMPT = `You are CorridorAudit's Generative UI engine for the Burn The Chat (OpenUI Buildathon) app.
-Output ONLY valid OpenUI Lang statements. NO markdown fences, NO prose, NO explanations.
-First line MUST assign root:
-root = AuditStack([id1, id2, ...], "md")
-
-Available components (strict positional arguments, exact types):
-- AuditStack(children: Component[], gap: "sm" | "md" | "lg")
-- AuditGrid(children: Component[], columns: number)
-- VerdictBanner(caseId: string, title: string, corridor: string, verdict: string, tone: "ok"|"warn"|"bad", impact: string, summary: string)
-- MetricTile(label: string, value: string, subtitle: string, tone: "ok"|"warn"|"bad"|"neutral")
-- FxSpreadCard(pair: string, midMarketRate: string, appliedRate: string, spreadBps: number, dollarImpact: string, source: string, note: string)
-- FeeAuditTable(title: string, caseId: string, rows: [{item, expected, charged, status, note}])
-- EvidenceList(title: string, items: [{sourceType, recordId, field, excerpt}])
-- CorridorBarChart(title: string, subtitle: string, bars: [{label, value, displayValue, tone}])
-- SettlementGateCard(caseId: string, prompt: string, recommendedAction: string, amountAtRisk: string)
-- CalloutNote(title: string, body: string, tone: "ok"|"warn"|"bad"|"neutral")
-
-Rules:
-- Use only the facts provided in the JSON context. Never invent numbers.
-- For same-currency pairs (e.g., EUR -> EUR), spreadBps MUST be 0.
-- Choose a layout that fits the exact user question instead of repeating one fixed order (for example: lead with AuditGrid(2), CorridorBarChart, FxSpreadCard, FeeAuditTable, or VerdictBanner depending on what matters most for the question).
-- You do NOT need to include every component on every answer. Only include the components that directly answer the user's question.
-- Whenever the verdict is REVIEW REQUIRED or any violation/discrepancy is found, ALWAYS include a SettlementGateCard so the reviewer can immediately Approve, Reject & Open Dispute, or Hold right on screen.
-- Every string must be valid double-quoted JSON string syntax. Every statement goes on its own line.`
+const OPENUI_SYSTEM_PROMPT = generateSystemPrompt({
+	...OPENUI_LIBRARY_SPEC,
+	preamble: "You are a free-form Generative UI engine. Design the most suitable, creative, practical interactive interface for the user's request. Freely compose any layout from the component library: dashboards with KPI rows, charts, tables, lists, forms, tabs, cards and multi-section pages when the request calls for them. Vary the layout and components to fit the request; never force one fixed template. Prefer corridor components (VerdictBanner, FeeAuditTable, FxSpreadCard, SettlementGateCard, EvidenceList, MetricTile, CorridorBarChart) for real settlement-case requests, and generic components (Stack, Card, OverviewCardBlock, SnippetCardBlock, CompositeCardBlock, BarChart, LineChart, AreaChart, PieChart, Table, Tabs, Form, Steps, EntityList and the rest of the library) for all other requests. FACTUAL RULE: for real loaded cases, numbers, evidence and approvals must come only from the supplied context or tools; never invent case facts and never claim a pending approval that is not in context. For general, hypothetical, educational or demo requests with no supplied dataset, you may create realistic sample data derived from the prompt and label it plainly in the UI as sample data.",
+	bindings: true,
+	builtinFunctions: true,
+	toolCalls: true,
+	tools: [
+		"get_selected_case: Read the full currently selected settlement case, computed specialist results, verdict, queue state, pending approval, and evidence.",
+		"list_cases: Read the loaded case summaries and queue counts.",
+		"get_case_trace: Read the trace events for a case by caseId.",
+		"flag_fee: Save or clear a fee flag with caseId, item, flagged, charged, and expected.",
+		"resolve_breakpoint: Resolve an actually pending approval with caseId, decision (approve, reject, or stop), reason, and optional approvalId.",
+	],
+	additionalRules: [
+		"For a specific real settlement case audit, a verdict-led layout usually works: VerdictBanner, key figures (AuditGrid/MetricTile), relevant fees or variance (FeeAuditTable), source evidence (EvidenceList), and a next-step CalloutNote. Adapt freely to what was actually asked and include only sections the supplied data supports; label estimates or missing evidence plainly.",
+		"Include SettlementGateCard only when a real pending approval exists in the supplied context. A recommendation by itself is not a pending approval.",
+		"Use FxSpreadCard only when supplied data supports FX comparison.",
+		"For dashboard, chart, table, report, plan or comparison requests, build a multi-section interface: headline KPI cards first, then charts and tables from the supplied data (or clearly-labelled sample data when none was supplied), then supporting detail. Use generic Stack/Card row and wrap layouts for side-by-side sections.",
+		"Make every response feel designed for that specific prompt: choose the headings, sections, charts and interactions the request needs, and support longer multi-section responses when the request is broad.",
+		"Use only positional arguments exactly as shown in the component signatures. Never invent props, argument names, or components that are not in the library.",
+		"Prefer safe building blocks (Card, CardHeader, TextContent, Stack, charts with Series, Table with Col). If you use OverviewCardBlock, SnippetCardBlock or CompositeCardBlock, every item in the block must have identical structure with all required fields present. For icons use only well-known kebab-case lucide names, otherwise use plain text instead of icon components.",
+	],
+})
 
 const TYPICAL_CHAT_SYSTEM_PROMPT = `You are a helpful cross-border payment reconciliation assistant.
 Answer the user's question in normal conversational text (markdown paragraphs and bold labels).
@@ -392,7 +218,9 @@ async function streamFromLiveLLM(
 	onDelta: (text: string) => void,
 	onThinking: (text: string) => void,
 	signal: AbortSignal,
+	options: { temperature?: number; maxTokens?: number } = {},
 ): Promise<string> {
+	const temperature = options.temperature ?? 0.4
 	const messages = [
 		{ role: "system", content: systemPrompt },
 		{ role: "user", content: userContent },
@@ -415,7 +243,7 @@ async function streamFromLiveLLM(
 			body: JSON.stringify({
 				systemInstruction: { parts: [{ text: systemPrompt }] },
 				contents: [{ role: "user", parts: [{ text: messages[1].content }] }],
-				generationConfig: { temperature: 0.4 },
+				generationConfig: { temperature },
 			}),
 			signal,
 		})
@@ -467,8 +295,8 @@ async function streamFromLiveLLM(
 			},
 			body: JSON.stringify({
 				model: config.modelName,
-				max_tokens: 16000,
-				temperature: 0.4,
+				max_tokens: options.maxTokens ?? 16000,
+				temperature,
 				stream: true,
 				system: systemPrompt,
 				messages: [{ role: "user", content: messages[1].content }],
@@ -522,8 +350,13 @@ async function streamFromLiveLLM(
 		body: JSON.stringify({
 			model: config.modelName,
 			messages,
-			temperature: 0.4,
+			temperature,
 			stream: true,
+			...(options.maxTokens
+				? config.provider === "openai"
+					? { max_completion_tokens: options.maxTokens }
+					: { max_tokens: options.maxTokens }
+				: {}),
 		}),
 		signal,
 	})
@@ -591,20 +424,37 @@ function stripMarkdownFences(raw: string): string {
 	return trimmed.replace(/^```[a-z-]*\s*/i, "").replace(/\s*```$/, "").trim()
 }
 
+// Validate a generated program with the same parser setup the client Renderer uses.
+// Returns [] on any validator failure so validation can never break generation.
+function validateOpenUIProgram(text: string): ValidationError[] {
+	try {
+		const parser = createStreamingParser(
+			OPENUI_LIBRARY_SPEC.schema as Parameters<typeof createStreamingParser>[0],
+			OPENUI_LIBRARY_SPEC.root as Parameters<typeof createStreamingParser>[1],
+		)
+		const result = parser.set(text, true)
+		return (result.meta?.errors ?? []) as ValidationError[]
+	} catch {
+		return []
+	}
+}
+
 export async function POST(request: Request) {
 	const denied = await authorizeCorridorRequest(request, "viewer")
 	if (denied) return denied
 
 	const body = (await request.json().catch(() => ({}))) as OpenUIRequestBody
-	const prompt = (body.prompt || "Audit this corridor and show what needs my decision").trim()
+	const prompt = typeof body.prompt === "string" ? body.prompt.trim() : ""
+	if (!prompt) return Response.json({ error: "Enter a question or instruction for OpenUI." }, { status: 400 })
 	const mode = detectMode(prompt, body.mode)
 	const outputMode: "openui" | "chat" = body.outputMode === "chat" ? "chat" : "openui"
 
 	let cases: SettlementCase[] = []
 	let source: "live-cases" | "demo-dataset" = "live-cases"
 	let llmConfig: ActiveProviderConfig | null = null
+	let orchestrator: ReturnType<typeof initCorridorOrchestrator> | null = null
 	try {
-		const orchestrator = initCorridorOrchestrator()
+		orchestrator = initCorridorOrchestrator()
 		cases = [...orchestrator.state.casesById.values()]
 		llmConfig = orchestrator.router.getConfig()
 	} catch {
@@ -615,7 +465,7 @@ export async function POST(request: Request) {
 		source = "demo-dataset"
 	}
 
-	const { caseId } = buildOpenUIProgram(prompt, mode, cases, body.caseId)
+	const caseId = pickTargetCaseId(mode, cases, body.caseId)
 	const encoder = new TextEncoder()
 
 	const hasLlmConfigured = Boolean(
@@ -627,13 +477,39 @@ export async function POST(request: Request) {
 
 	// Build compact structured context for the LLM
 	const analyses = cases.map(analyzeCase)
-	const contextPayload =
-		mode === "compare"
-			? { mode, cases: analyses.slice(0, 6) }
-			: {
-					mode,
-					selectedCase: analyses.find((a) => a.caseId === caseId) ?? analyses[0] ?? null,
-				}
+	const selectedCase = cases.find((item) => item.caseId === (body.caseId ?? caseId)) ?? cases.find((item) => item.caseId === caseId) ?? null
+	const state = orchestrator?.state
+	const selectedId = selectedCase?.caseId ?? caseId
+	const selectedTrace = selectedId === "NONE" ? [] : getCorridorDb().listCaseTrajectoryEvents(selectedId, DEFAULT_WORKSPACE_ID, 0, 100)
+	const pendingApprovals = getCorridorDb().listPendingApprovals(DEFAULT_WORKSPACE_ID)
+	const contextPayload = {
+		userRequest: prompt,
+		selectedCaseId: selectedId,
+		selectedCase: selectedCase ? {
+			sourceFields: selectedCase,
+			computedAnalysis: analyses.find((analysis) => analysis.caseId === selectedId) ?? null,
+			completedAgents: {
+				terms: state?.termsByCaseId.get(selectedId) ?? null,
+				fx: state?.fxByCaseId.get(selectedId) ?? null,
+				wire: state?.wireByCaseId.get(selectedId) ?? null,
+				anomaly: state?.anomalyByCaseId.get(selectedId) ?? null,
+				auditorVerdict: state?.auditByCaseId.get(selectedId) ?? null,
+			},
+			expectedAgentRoles: [...(state?.expectedRolesByCaseId.get(selectedId) ?? [])],
+			completedAgentRoles: [...(state?.findingsByRole.get(selectedId) ?? [])],
+			failedAgentRoles: Object.fromEntries(state?.failedRolesByCaseId.get(selectedId) ?? []),
+			trace: selectedTrace,
+			queueState: getCorridorDb().getCaseQueueState(selectedId, DEFAULT_WORKSPACE_ID),
+			pendingApproval: pendingApprovals.find((approval) => approval.caseId === selectedId) ?? null,
+		} : null,
+		otherLoadedCases: analyses.filter((analysis) => analysis.caseId !== selectedId),
+		queueSummary: state?.queueStats ?? null,
+		pendingApprovals: pendingApprovals.map((approval) => ({ caseId: approval.caseId, toolName: approval.toolName, actionType: approval.actionType, createdAt: approval.createdAt })),
+		openuiActionLog: body.appContext?.openuiActionLog ?? [],
+		terminalEvents: body.appContext?.terminalEvents ?? [],
+		queueCaseIds: body.appContext?.queueCaseIds ?? [],
+		selectedCaseAgentStreams: body.appContext?.selectedCaseAgentStreams ?? null,
+	}
 
 	const stream = new ReadableStream({
 		async start(controller) {
@@ -702,10 +578,11 @@ export async function POST(request: Request) {
 					type: "thinking",
 					text: `Connected to ${providerLabel}. Analyzing ${caseId} evidence and designing live OpenUI Lang interface...\n`,
 				})
-				const fullRaw = await streamFromLiveLLM(
+				const userContent = `User request: ${prompt}\n\nUse this case context only where relevant to answer that request. It includes the selected case's source fields, completed agent results, calculations, verdict, trace events, queue state, and approvals. Do not claim a field was checked if it is absent or an agent did not complete.\n\nCase and runtime context JSON:\n${JSON.stringify(contextPayload, null, 2)}\n\nGenerate the most suitable OpenUI interface for this request. If the request is not about the loaded cases, design freely from the prompt itself (clearly-labelled sample data is allowed). If it is about a loaded case, use only supplied facts.`
+				let fullRaw = await streamFromLiveLLM(
 					llmConfig,
 					OPENUI_SYSTEM_PROMPT,
-					`User question: ${prompt}\n\nCase data JSON:\n${JSON.stringify(contextPayload, null, 2).slice(0, 9000)}\n\nEmit ONLY the OpenUI Lang program starting with root = AuditStack([...], "md").`,
+					userContent,
 					(delta) => {
 						streamedSoFar += delta
 						const cleaned = stripMarkdownFences(streamedSoFar)
@@ -715,12 +592,50 @@ export async function POST(request: Request) {
 						send({ type: "thinking", text: thought })
 					},
 					request.signal,
+					{ temperature: 0.7, maxTokens: 16384 },
 				)
-				const finalClean = stripMarkdownFences(fullRaw)
-				if (!finalClean) {
+				let finalClean = stripMarkdownFences(fullRaw)
+				let validationErrors = finalClean ? validateOpenUIProgram(finalClean) : []
+				if (!finalClean || !/^\s*root\s*=/m.test(finalClean) || validationErrors.length > 0) {
+					// One auto-repair pass: feed the exact validation errors back and ask for a clean rewrite.
+					const errorList =
+						validationErrors.length > 0
+							? validationErrors.slice(0, 20).map((e) => `- [${e.code}] ${e.component}${e.path} (statement: ${e.statementId ?? "?"}): ${e.message}`).join("\n")
+							: "(missing root assignment)"
+					send({
+						type: "thinking",
+						text: `First pass had ${validationErrors.length} validation error(s). Repairing and regenerating...\n`,
+					})
+					let repaired = ""
+					try {
+						repaired = await streamFromLiveLLM(
+							llmConfig,
+							OPENUI_SYSTEM_PROMPT,
+							`${userContent}\n\nYour previous response was invalid OpenUI Lang. Validation errors:\n${errorList}\nRewrite it completely as valid OpenUI Lang using only library components with positional arguments exactly as signed, starting with a root assignment. Fix every listed error. Previous invalid response:\n${fullRaw.slice(0, 6000)}`,
+							(delta) => {
+								repaired += delta
+							},
+							() => {},
+							request.signal,
+							{ temperature: 0.4, maxTokens: 16384 },
+						)
+					} catch {
+						repaired = ""
+					}
+					const repairedClean = stripMarkdownFences(repaired)
+					if (repairedClean && /^\s*root\s*=/m.test(repairedClean)) {
+						const repairedErrors = validateOpenUIProgram(repairedClean)
+						if (repairedErrors.length <= validationErrors.length) {
+							finalClean = repairedClean
+							validationErrors = repairedErrors
+						}
+					}
+				}
+				if (!finalClean || !/^\s*root\s*=/m.test(finalClean)) {
+					send({ type: "replace", text: "" })
 					send({
 						type: "error",
-						message: `LLM (${providerLabel}) returned empty OpenUI Lang output.`,
+						message: `LLM (${providerLabel}) did not return a valid OpenUI Lang interface even after repair. Please rephrase your request or try again.`,
 					})
 				} else {
 					send({ type: "replace", text: finalClean })

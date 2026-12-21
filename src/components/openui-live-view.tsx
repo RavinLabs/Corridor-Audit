@@ -529,92 +529,92 @@ export function OpenUILiveView({
 						</div>
 					</div>
 				</div>
-			</div>
 
-			{/* Prompt Bar */}
-			<div className="rounded-xl border border-[#1c2a33] bg-[#0b1218] p-3.5 space-y-3">
-				<form
-					onSubmit={(e) => {
-						e.preventDefault()
-						void runStream(prompt, undefined, undefined, viewMode === "raw" ? "chat" : "openui")
-					}}
-					className="flex flex-wrap items-center gap-2"
-				>
-					{availableCases.length > 0 && (
-						<SelectBox
-							value={selectedCaseId}
-							onChange={(val) => setSelectedCaseId(val)}
-							className="w-full sm:w-[230px]"
-							buttonClassName="rounded-xl border-[#243642] font-mono text-xs text-[#c7d3d6] hover:border-[#3c5966] focus:border-[#75e4c7]"
-							menuClassName="min-w-[260px] rounded-xl border-[#283c48] bg-[#0b1218] p-1.5 shadow-2xl shadow-black/60"
-							options={[
-								{
-									value: "",
-									label: "Auto-pick priority case",
-									description: "Selects best violation or FX case",
-								},
-								...availableCases.map((c) => ({
-									value: c.caseId,
-									label: `${c.caseId} (${c.corridor || "case"})`,
-									description: c.title,
-								})),
-							]}
-						/>
-					)}
-					<input
-						type="text"
-						value={prompt}
-						onChange={(e) => setPrompt(e.target.value)}
-								placeholder="Ask anything about the selected case or loaded cases..."
-						className="h-9 min-w-[220px] flex-1 rounded-lg border border-[#243642] bg-[#080d12] px-3 text-xs text-white placeholder:text-[#667c85] focus:border-[#75e4c7] focus:outline-none"
-					/>
-					<button
-						type="submit"
-						disabled={isStreaming || !prompt.trim()}
-						className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
+				{/* Composer inside banner */}
+				<div className="mt-4 space-y-3">
+					<form
+						onSubmit={(e) => {
+							e.preventDefault()
+							void runStream(prompt, undefined, undefined, viewMode === "raw" ? "chat" : "openui")
+						}}
+						className="flex flex-wrap items-center gap-2"
 					>
-						{isStreaming ? (
-							<>
-								<RefreshCw className="h-3.5 w-3.5 animate-spin" />
-								Streaming...
-							</>
-						) : (
-							<>
-								<Play className="h-3.5 w-3.5" />
-								{viewMode === "raw" ? "Stream Chat" : "Stream UI"}
-							</>
+						{availableCases.length > 0 && (
+							<SelectBox
+								value={selectedCaseId}
+								onChange={(val) => setSelectedCaseId(val)}
+								className="w-full sm:w-[230px]"
+								buttonClassName="rounded-xl border-[#243642] font-mono text-xs text-[#c7d3d6] hover:border-[#3c5966] focus:border-[#75e4c7]"
+								menuClassName="min-w-[260px] rounded-xl border-[#283c48] bg-[#0b1218] p-1.5 shadow-2xl shadow-black/60"
+								options={[
+									{
+										value: "",
+										label: "Auto-pick priority case",
+										description: "Selects best violation or FX case",
+									},
+									...availableCases.map((c) => ({
+										value: c.caseId,
+										label: `${c.caseId} (${c.corridor || "case"})`,
+										description: c.title,
+									})),
+								]}
+							/>
 						)}
-					</button>
-				</form>
-
-				<div className="flex flex-wrap items-center justify-between gap-2">
-					<div className="flex flex-wrap gap-1.5">
-						{QUICK_PROMPTS.map((qp) => (
-							<button
-								key={qp.label}
-								type="button"
-								onClick={() => {
-									setPrompt(qp.prompt)
-									setViewMode("ui")
-									setSelectedCaseId("")
-									void runStream(qp.prompt, qp.mode, "")
-								}}
-								className="rounded-lg border border-[#243642] bg-[#080d12] px-3 py-1 text-[11px] font-semibold text-[#a8bcc3] transition-colors hover:border-[#75e4c7]/60 hover:text-white"
-							>
-								{qp.label}
-							</button>
-						))}
-					</div>
-					{flaggedCount > 0 && (
+						<input
+							type="text"
+							value={prompt}
+							onChange={(e) => setPrompt(e.target.value)}
+									placeholder="Ask anything about the selected case or loaded cases..."
+							className="h-9 min-w-[220px] flex-1 rounded-lg border border-[#243642] bg-[#080d12] px-3 text-xs text-white placeholder:text-[#667c85] focus:border-[#75e4c7] focus:outline-none"
+						/>
 						<button
-							type="button"
-							onClick={() => onOpenFlaggedPanel?.()}
-							title="Open flagged fee disputes in the right-side panel"
-							className="cursor-pointer rounded-lg border border-red-500/40 bg-red-950/60 px-2.5 py-0.5 text-[11px] font-bold text-red-200 transition-colors hover:bg-red-900/60"
+							type="submit"
+							disabled={isStreaming || !prompt.trim()}
+							className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
 						>
-							{flaggedCount} fee{flaggedCount === 1 ? "" : "s"} flagged for dispute
+							{isStreaming ? (
+								<>
+									<RefreshCw className="h-3.5 w-3.5 animate-spin" />
+									Streaming...
+								</>
+							) : (
+								<>
+									<Play className="h-3.5 w-3.5" />
+									{viewMode === "raw" ? "Stream Chat" : "Stream UI"}
+								</>
+							)}
 						</button>
-					)}
+					</form>
+
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<div className="flex flex-wrap gap-1.5">
+							{QUICK_PROMPTS.map((qp) => (
+								<button
+									key={qp.label}
+									type="button"
+									onClick={() => {
+										setPrompt(qp.prompt)
+										setViewMode("ui")
+										setSelectedCaseId("")
+										void runStream(qp.prompt, qp.mode, "")
+									}}
+									className="rounded-lg border border-[#243642] bg-[#080d12] px-3 py-1 text-[11px] font-semibold text-[#a8bcc3] transition-colors hover:border-[#75e4c7]/60 hover:text-white"
+								>
+									{qp.label}
+								</button>
+							))}
+						</div>
+						{flaggedCount > 0 && (
+							<button
+								type="button"
+								onClick={() => onOpenFlaggedPanel?.()}
+								title="Open flagged fee disputes in the right-side panel"
+								className="cursor-pointer rounded-lg border border-red-500/40 bg-red-950/60 px-2.5 py-0.5 text-[11px] font-bold text-red-200 transition-colors hover:bg-red-900/60"
+							>
+								{flaggedCount} fee{flaggedCount === 1 ? "" : "s"} flagged for dispute
+							</button>
+						)}
+					</div>
 				</div>
 			</div>
 
@@ -711,10 +711,13 @@ export function OpenUILiveView({
 							}}
 							onError={(errors) => {
 								if (errors.length === 0) {
-									setError(null)
+									if (!isStreaming) setError(null)
 									return
 								}
 								console.warn("[OpenUI validation warning]", errors)
+								if (!isStreaming) {
+									setError(`Some generated sections were invalid and were skipped (${errors.length}). Re-run or rephrase for a clean render.`)
+								}
 							}}
 							response={openuiResponse || null}
 							isStreaming={isStreaming}

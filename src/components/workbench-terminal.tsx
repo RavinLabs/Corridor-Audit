@@ -137,7 +137,7 @@ export function WorkbenchTerminal({
 	return (
 		<section
 			aria-label="Integrated application terminal"
-			className={cn("relative z-10 flex shrink-0 flex-col rounded-xl border border-[#32454d] bg-[#11151b] text-[#c7d3d6] overflow-clip", !open && "h-12")}
+			className={cn("relative z-10 flex shrink-0 flex-col rounded-xl border border-[#32454d] bg-[#11151b] text-[#c7d3d6] overflow-clip", !open && "h-9")}
 			style={{
 				...(open ? { height: Math.max(180, height), minHeight: 180, maxHeight: "78vh" } : {}),
 				transition: isDragging ? "none" : "height 220ms cubic-bezier(0.4, 0, 0.2, 1), opacity 180ms ease",
@@ -148,11 +148,11 @@ export function WorkbenchTerminal({
 				aria-orientation="horizontal"
 				aria-label="Resize panel"
 				title="Drag up or down to resize; drag while collapsed to open"
-				className="group relative z-20 flex h-3 shrink-0 cursor-row-resize touch-none select-none items-center justify-center border-b border-[#1c2a33] bg-[#101820] hover:bg-emerald-500/15"
+				className="group absolute inset-x-0 top-0 z-20 flex h-3 cursor-row-resize touch-none select-none items-center justify-center border-b border-transparent bg-transparent hover:bg-emerald-500/15"
 				onPointerDown={(event) => {
 					event.preventDefault()
 					const startY = event.clientY
-					const startHeight = open ? height : 48
+					const startHeight = open ? height : 36
 					if (!open) onClose()
 					const maxH = Math.max(360, Math.round(window.innerHeight * 0.78))
 					setIsDragging(true)
@@ -185,7 +185,7 @@ export function WorkbenchTerminal({
 					window.addEventListener("pointercancel", stop)
 				}}
 			>
-				<span className="h-1 w-16 rounded-full bg-[#55757a] transition-colors group-hover:bg-emerald-400" />
+				<span className="h-1 w-16 rounded-full bg-[#55757a] opacity-0 transition-all duration-150 group-hover:bg-emerald-400 group-hover:opacity-100" />
 			</div>
 			<header className="relative z-10 flex h-9 shrink-0 items-center justify-between border-b border-[#1c2a33] bg-[#11151b] px-3">
 				<div className="flex h-full items-center gap-2 text-[11px] font-semibold uppercase tracking-wide">

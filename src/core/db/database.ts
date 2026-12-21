@@ -1520,6 +1520,23 @@ export class CorridorDatabase {
 		})
 	}
 
+	listLatestTrajectoryEvents(workspaceId = DEFAULT_WORKSPACE_ID, limit = 250): TrajectoryEvent[] {
+		const boundedLimit = Math.max(1, Math.min(1000, Math.floor(limit)))
+		const rows = this.db.prepare(`SELECT sequence, event_json, event_json_encrypted FROM case_trajectory_events
+			WHERE workspace_id = ? ORDER BY sequence DESC LIMIT ?`)
+			.all(workspaceId, boundedLimit) as Array<{
+				sequence: number
+				event_json: string
+				event_json_encrypted: number
+			}>
+		return rows.reverse().map((row) => {
+			const event = Number(row.event_json_encrypted) === 1
+				? decryptJson<TrajectoryEvent>(row.event_json)
+				: JSON.parse(row.event_json) as TrajectoryEvent
+			return { ...event, sequence: Number(row.sequence) }
+		})
+	}
+
 	listPersistedCases(workspaceId = DEFAULT_WORKSPACE_ID): SettlementCase[] {
 		const rows = this.db
 			.prepare("SELECT payload_json, payload_json_encrypted FROM cases WHERE workspace_id = ? ORDER BY created_at ASC")

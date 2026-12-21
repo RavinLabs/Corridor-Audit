@@ -265,6 +265,7 @@ export function CorridorWorkspace({
 	useLayoutEffect(() => {
 		// The pre-hydration script may migrate a legacy localStorage value into the cookie.
 		const resolvedTheme: ColorTheme = document.documentElement.dataset.theme === "light" ? "light" : "dark"
+		document.documentElement.dataset.openuiTheme = resolvedTheme
 		if (resolvedTheme !== theme) setTheme(resolvedTheme)
 	}, [theme])
 
@@ -279,6 +280,7 @@ export function CorridorWorkspace({
 
 		const applyTheme = () => {
 			root.dataset.theme = nextTheme
+			root.dataset.openuiTheme = nextTheme
 			persistThemePreference(nextTheme)
 			setTheme(nextTheme)
 		}
@@ -1215,7 +1217,7 @@ export function CorridorWorkspace({
 			{/* 3-PANEL FIXED DESKTOP / LAPTOP WORKSPACE */}
 			<div
 				className="workbench-grid grid min-h-0 flex-1 gap-2"
-				style={{ "--nav-width": leftCollapsed ? "54px" : "244px", "--inspector-width": rightCollapsed ? "48px" : "320px" } as React.CSSProperties}
+				style={{ "--nav-width": leftCollapsed ? "54px" : "244px", "--inspector-width": rightCollapsed ? "48px" : rightSplitMode && !rightFullscreen ? "min(540px, 45vw)" : "320px" } as React.CSSProperties}
 			>
 				{/* LEFT SIDEBAR */}
 				<aside className={cn("hidden min-w-0 flex-col overflow-y-auto rounded-xl border border-[#1c2a33] bg-[#0d141b] py-3 md:flex", leftCollapsed ? "items-center px-1.5" : "px-3")}>
@@ -1629,10 +1631,9 @@ export function CorridorWorkspace({
 
 				{/* RIGHT PANEL: BROWSER-TAB INSPECTOR (CASES, FLAGS, ARTIFACTS, LEDGER, START) */}
 				<aside className={cn(
-					"workbench-inspector min-w-0 flex-col overflow-hidden rounded-xl border border-[#1c2a33] bg-[#0d141b] transition-[width] duration-200",
+					"workbench-inspector min-w-0 flex-col overflow-hidden rounded-xl border border-[#1c2a33] bg-[#0d141b]",
 					rightCollapsed ? "items-center" : "",
 					rightFullscreen ? "fixed inset-2 z-40 shadow-2xl" : "",
-					!rightFullscreen && rightSplitMode && !rightCollapsed ? "md:w-[540px]" : "",
 					rightDrawerOpen ? "mobile-inspector-open" : "",
 				)}>
 					{rightCollapsed ? (

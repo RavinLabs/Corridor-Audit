@@ -36,12 +36,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 		<html
 			lang="en"
 			data-theme={initialTheme}
+			data-openui-theme={initialTheme}
 			className={`${inter.variable} ${jetbrainsMono.variable} ${initialTheme === "dark" ? "dark" : ""}`}
 			suppressHydrationWarning
 		>
 			<head>
 				<Script id="corridor-theme-init" strategy="beforeInteractive">
-					{`try { const cookieTheme = document.cookie.match(/(?:^|;\\s*)corridor-theme=(light|dark)(?:;|$)/)?.[1]; const theme = cookieTheme || localStorage.getItem("corridor-theme") || localStorage.getItem("landing-theme") || document.documentElement.dataset.theme || "dark"; const normalized = theme === "light" ? "light" : "dark"; document.documentElement.dataset.theme = normalized; document.documentElement.classList.toggle("dark", normalized === "dark"); if (!cookieTheme) document.cookie = "corridor-theme=" + normalized + "; Path=/; Max-Age=31536000; SameSite=Lax" } catch { document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark"; document.documentElement.classList.toggle("dark", document.documentElement.dataset.theme === "dark") }`}
+					{`try { const cookieTheme = document.cookie.match(/(?:^|;\\s*)corridor-theme=(light|dark)(?:;|$)/)?.[1]; const theme = cookieTheme || localStorage.getItem("corridor-theme") || localStorage.getItem("landing-theme") || document.documentElement.dataset.theme || "dark"; const normalized = theme === "light" ? "light" : "dark"; document.documentElement.dataset.theme = normalized; document.documentElement.dataset.openuiTheme = normalized; document.documentElement.classList.toggle("dark", normalized === "dark"); if (!cookieTheme) document.cookie = "corridor-theme=" + normalized + "; Path=/; Max-Age=31536000; SameSite=Lax" } catch { document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark"; document.documentElement.dataset.openuiTheme = document.documentElement.dataset.theme; document.documentElement.classList.toggle("dark", document.documentElement.dataset.theme === "dark") }`}
 				</Script>
 			</head>
 			<body className="font-sans bg-[#080d12] text-[#e3edef]">

@@ -14,11 +14,11 @@ import {
 	XCircle,
 } from "lucide-react"
 import {
-	createLibrary,
 	defineComponent,
 	useIsStreaming,
 	useTriggerAction,
 } from "@openuidev/react-lang"
+import { openuiLibrary } from "@openuidev/react-ui/genui-lib"
 import { z } from "zod/v4"
 import { cn } from "@/lib/utils"
 
@@ -70,7 +70,7 @@ function toneBorderClasses(tone?: string) {
 // Layout Components
 // ---------------------------------------------------------------------------
 
-const AuditStack = defineComponent({
+export const AuditStack = defineComponent({
 	name: "AuditStack",
 	description: "Vertical layout container that stacks OpenUI audit components.",
 	props: z.object({
@@ -89,7 +89,7 @@ const AuditStack = defineComponent({
 	},
 })
 
-const AuditGrid = defineComponent({
+export const AuditGrid = defineComponent({
 	name: "AuditGrid",
 	description: "Responsive multi-column grid for KPI tiles or side-by-side cards.",
 	props: z.object({
@@ -208,7 +208,7 @@ function VerdictBannerInner({
 	)
 }
 
-const VerdictBanner = defineComponent({
+export const VerdictBanner = defineComponent({
 	name: "VerdictBanner",
 	description: "Headline verdict banner for a payment reconciliation case or corridor.",
 	props: z.object({
@@ -235,7 +235,7 @@ const VerdictBanner = defineComponent({
 	),
 })
 
-const MetricTile = defineComponent({
+export const MetricTile = defineComponent({
 	name: "MetricTile",
 	description: "Single KPI metric tile with label, value, subtitle, and tone.",
 	props: z.object({
@@ -271,7 +271,7 @@ const MetricTile = defineComponent({
 	},
 })
 
-const FxSpreadCard = defineComponent({
+export const FxSpreadCard = defineComponent({
 	name: "FxSpreadCard",
 	description: "Visual FX rate comparison card showing mid-market vs. applied rate and hidden spread.",
 	props: z.object({
@@ -485,7 +485,7 @@ function FeeAuditTableInner({
 	)
 }
 
-const FeeAuditTable = defineComponent({
+export const FeeAuditTable = defineComponent({
 	name: "FeeAuditTable",
 	description: "Interactive fee breakdown table where operators can flag fee lines for dispute.",
 	props: z.object({
@@ -570,7 +570,7 @@ function EvidenceListInner({
 	)
 }
 
-const EvidenceList = defineComponent({
+export const EvidenceList = defineComponent({
 	name: "EvidenceList",
 	description: "Source-linked audit evidence citations from MT103, CAMT.053, CSV, or invoices.",
 	props: z.object({
@@ -591,7 +591,7 @@ const BarItemSchema = z.object({
 	tone: z.string(),
 })
 
-const CorridorBarChart = defineComponent({
+export const CorridorBarChart = defineComponent({
 	name: "CorridorBarChart",
 	description: "Horizontal bar chart comparing leakage or spread across corridors or cases.",
 	props: z.object({
@@ -746,7 +746,7 @@ function SettlementGateInner({
 	)
 }
 
-const SettlementGateCard = defineComponent({
+export const SettlementGateCard = defineComponent({
 	name: "SettlementGateCard",
 	description: "Interactive approval gate wired to CorridorAudit's breakpoint resolution API.",
 	props: z.object({
@@ -767,7 +767,7 @@ const SettlementGateCard = defineComponent({
 	),
 })
 
-const CalloutNote = defineComponent({
+export const CalloutNote = defineComponent({
 	name: "CalloutNote",
 	description: "Concise callout summarizing next steps, dispute rationale, or compliance notes.",
 	props: z.object({
@@ -790,9 +790,8 @@ const CalloutNote = defineComponent({
 // Exported OpenUI Library
 // ---------------------------------------------------------------------------
 
-export const corridorOpenUILibrary = createLibrary({
-	root: "AuditStack",
-	components: [
+export const corridorOpenUILibrary = openuiLibrary.extend({
+	components: { add: [
 		AuditStack,
 		AuditGrid,
 		VerdictBanner,
@@ -803,5 +802,5 @@ export const corridorOpenUILibrary = createLibrary({
 		CorridorBarChart,
 		SettlementGateCard,
 		CalloutNote,
-	],
+	] },
 })

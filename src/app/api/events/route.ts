@@ -39,7 +39,13 @@ export async function GET(request: Request) {
 				},
 			})
 
+			let replaying = true
+			const liveDuringReplay: TrajectoryEvent[] = []
 			const listener = (evt: TrajectoryEvent) => {
+				if (replaying) {
+					liveDuringReplay.push(evt)
+					return
+				}
 				if (evt.sequence && evt.sequence <= lastSentSequence) return
 				writeJson({ event: evt, queueStats: orchestrator.state.queueStats })
 				if (evt.sequence) lastSentSequence = evt.sequence
@@ -47,21 +53,36 @@ export async function GET(request: Request) {
 
 			orchestrator.state.subscribers.add(listener)
 			let backlog: TrajectoryEvent[]
-			do {
-				backlog = getCorridorDb().listTrajectoryEventsAfter(DEFAULT_WORKSPACE_ID, lastSentSequence, 5000)
+			if (cursor === 0) {
+				backlog = getCorridorDb().listLatestTrajectoryEvents(DEFAULT_WORKSPACE_ID, 250)
 				for (const event of backlog) {
 					if (!event.sequence || event.sequence <= lastSentSequence) continue
 					writeJson({ event, queueStats: orchestrator.state.queueStats })
 					lastSentSequence = event.sequence
 				}
-			} while (backlog.length === 5000)
+			} else {
+				do {
+					backlog = getCorridorDb().listTrajectoryEventsAfter(DEFAULT_WORKSPACE_ID, lastSentSequence, 5000)
+					for (const event of backlog) {
+						if (!event.sequence || event.sequence <= lastSentSequence) continue
+						writeJson({ event, queueStats: orchestrator.state.queueStats })
+						lastSentSequence = event.sequence
+					}
+				} while (backlog.length === 5000)
+			}
+			replaying = false
+			for (const event of liveDuringReplay.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))) {
+				if (!event.sequence || event.sequence <= lastSentSequence) continue
+				writeJson({ event, queueStats: orchestrator.state.queueStats })
+				lastSentSequence = event.sequence
+			}
 			const replayPoll = setInterval(() => {
-				for (const event of getCorridorDb().listTrajectoryEventsAfter(DEFAULT_WORKSPACE_ID, lastSentSequence, 1000)) {
+				for (const event of getCorridorDb().listTrajectoryEventsAfter(DEFAULT_WORKSPACE_ID, lastSentSequence, 250)) {
 					if (!event.sequence || event.sequence <= lastSentSequence) continue
 					writeJson({ event, queueStats: orchestrator.state.queueStats })
 					lastSentSequence = event.sequence
 				}
-			}, 500)
+			}, 1500)
 			const heartbeat = setInterval(() => {
 				if (streamClosed || checkingAuthorization) return
 				checkingAuthorization = true

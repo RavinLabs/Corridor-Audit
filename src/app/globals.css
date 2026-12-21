@@ -1167,6 +1167,57 @@ html[data-theme="light"] .landing-root .pipeline-timeline-marker {
 	}
 }
 
+/* Sync @openuidev/react-ui tokens to the app theme. The library normally
+   follows data-openui-theme / OS preference; forcing its light/dark token
+   values from data-theme keeps generated UI readable in both app themes. */
+html[data-theme="light"] {
+	--openui-background: oklch(0.97 0 89.876 / 1) !important;
+	--openui-foreground: oklch(0.994 0 89.876 / 1) !important;
+	--openui-popover-background: oklch(0.994 0 89.876 / 1) !important;
+	--openui-sunk-light: oklch(0.097 0 0 / 0.02) !important;
+	--openui-sunk: oklch(0.097 0 0 / 0.04) !important;
+	--openui-sunk-deep: oklch(0.097 0 0 / 0.08) !important;
+	--openui-elevated-light: oklch(0.097 0 0 / 0.04) !important;
+	--openui-elevated: oklch(0.097 0 0 / 0.08) !important;
+	--openui-elevated-strong: oklch(0.097 0 0 / 0.16) !important;
+	--openui-highlight-subtle: oklch(0.097 0 0 / 0.02) !important;
+	--openui-highlight: oklch(0.097 0 0 / 0.04) !important;
+	--openui-highlight-strong: oklch(0.097 0 0 / 0.08) !important;
+	--openui-inverted-background: oklch(0.097 0 0 / 1) !important;
+	--openui-text-neutral-primary: oklch(0.097 0 0 / 1) !important;
+	--openui-text-neutral-secondary: oklch(0.097 0 0 / 0.6) !important;
+	--openui-text-neutral-tertiary: oklch(0.097 0 0 / 0.2) !important;
+	--openui-text-neutral-link: oklch(0.097 0 0 / 1) !important;
+	--openui-text-white: oklch(1 0 89.876 / 1) !important;
+	--openui-text-black: oklch(0 0 0 / 1) !important;
+	--openui-border-default: oklch(0.097 0 0 / 0.06) !important;
+	--openui-border-interactive: oklch(0.097 0 0 / 0.12) !important;
+}
+
+html[data-theme="dark"] {
+	--openui-background: oklch(0.145 0 0 / 1) !important;
+	--openui-foreground: oklch(0.205 0 0 / 1) !important;
+	--openui-popover-background: oklch(0.205 0 0 / 1) !important;
+	--openui-sunk-light: oklch(0.994 0 89.876 / 0.02) !important;
+	--openui-sunk: oklch(0.994 0 89.876 / 0.04) !important;
+	--openui-sunk-deep: oklch(0.994 0 89.876 / 0.08) !important;
+	--openui-elevated-light: oklch(0.994 0 89.876 / 0.04) !important;
+	--openui-elevated: oklch(0.994 0 89.876 / 0.08) !important;
+	--openui-elevated-strong: oklch(0.994 0 89.876 / 0.16) !important;
+	--openui-highlight-subtle: oklch(0.994 0 89.876 / 0.02) !important;
+	--openui-highlight: oklch(0.994 0 89.876 / 0.04) !important;
+	--openui-highlight-strong: oklch(0.994 0 89.876 / 0.08) !important;
+	--openui-inverted-background: oklch(0.994 0 89.876 / 1) !important;
+	--openui-text-neutral-primary: oklch(0.985 0 89.876 / 1) !important;
+	--openui-text-neutral-secondary: oklch(0.985 0 89.876 / 0.6) !important;
+	--openui-text-neutral-tertiary: oklch(0.985 0 89.876 / 0.2) !important;
+	--openui-text-neutral-link: oklch(0.985 0 89.876 / 1) !important;
+	--openui-text-white: oklch(1 0 89.876 / 1) !important;
+	--openui-text-black: oklch(0 0 0 / 1) !important;
+	--openui-border-default: oklch(0.994 0 89.876 / 0.06) !important;
+	--openui-border-interactive: oklch(0.994 0 89.876 / 0.12) !important;
+}
+
 /* ============================================================================
  * Light theme overrides for OpenUI Live (Burn The Chat) surface & components
  * ============================================================================ */

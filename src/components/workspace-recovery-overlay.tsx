@@ -22,7 +22,7 @@ export function WorkspaceRecoveryOverlay({
 		>
 			<div className="workspace-recovery-content">
 				<div className="workspace-recovery-mark" aria-hidden="true">
-					<BrandLogo size={42} />
+					<BrandLogo size={14} />
 				</div>
 				<p key={stage} className="workspace-recovery-message">
 					{recoveryCopy[stage]}
