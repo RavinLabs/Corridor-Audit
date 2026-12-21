@@ -533,6 +533,39 @@ async function streamFromLiveLLM(
 	const reader = res.body.getReader()
 	const decoder = new TextDecoder()
 	let buf = ""
+	let finishReason = ""
+	const processLine = (line: string) => {
+		const trimmed = line.trim()
+		if (!trimmed.startsWith("data:")) return
+		const data = trimmed.slice(5).trim()
+		if (!data || data === "[DONE]") return
+		try {
+			const parsed = JSON.parse(data) as {
+				choices?: Array<{
+					finish_reason?: string | null
+					delta?: {
+						content?: string
+						reasoning_content?: string
+						reasoning?: string
+					}
+					message?: {
+						content?: string
+						reasoning_content?: string
+					}
+				}>
+			}
+			const choice = parsed.choices?.[0]
+			if (choice?.finish_reason) finishReason = choice.finish_reason
+			const d = choice?.delta
+			const thought = d?.reasoning_content || d?.reasoning || choice?.message?.reasoning_content || ""
+			if (thought) onThinking(thought)
+			const content = d?.content || choice?.message?.content || ""
+			if (content) pushClean(content)
+		} catch {
+			// ignore partial SSE JSON
+		}
+	}
+
 	while (true) {
 		const { value, done } = await reader.read()
 		if (done) break
@@ -540,27 +573,12 @@ async function streamFromLiveLLM(
 		const lines = buf.split("\n")
 		buf = lines.pop() ?? ""
 		for (const line of lines) {
-			if (!line.startsWith("data:")) continue
-			const data = line.slice(5).trim()
-			if (!data || data === "[DONE]") continue
-			try {
-				const parsed = JSON.parse(data) as {
-					choices?: Array<{
-						delta?: {
-							content?: string
-							reasoning_content?: string
-							reasoning?: string
-						}
-					}>
-				}
-				const d = parsed.choices?.[0]?.delta
-				const thought = d?.reasoning_content || d?.reasoning || ""
-				if (thought) onThinking(thought)
-				if (d?.content) pushClean(d.content)
-			} catch {
-				// ignore partial SSE JSON
-			}
+			processLine(line)
 		}
+	}
+	if (buf.trim()) processLine(buf)
+	if (finishReason && finishReason !== "stop") {
+		onThinking(`\n[Model stopped early: finish_reason=${finishReason}]\n`)
 	}
 	return fullText
 }
