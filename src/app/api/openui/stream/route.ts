@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { initCorridorOrchestrator } from "@/runtime/orchestrator"
 import { authorizeCorridorRequest } from "@/core/security/authorization"
+import { PROVIDER_DEFAULTS, type ActiveProviderConfig } from "@/core/llm/providers"
 import type { SettlementCase } from "@/core/types"
 
 export const runtime = "nodejs"
@@ -354,6 +355,213 @@ function buildOpenUIProgram(
 	return { program, rawText, caseId: target.caseId }
 }
 
+const OPENUI_SYSTEM_PROMPT = `You are CorridorAudit's Generative UI engine for the Burn The Chat (OpenUI Buildathon) app.
+Output ONLY valid OpenUI Lang statements — NO markdown fences, NO prose, NO explanations.
+First line MUST assign root:
+root = AuditStack([id1, id2, ...], "md")
+
+Available components (strict positional arguments, exact types):
+- AuditStack(children: Component[], gap: "sm" | "md" | "lg")
+- AuditGrid(children: Component[], columns: number)
+- VerdictBanner(caseId: string, title: string, corridor: string, verdict: string, tone: "ok"|"warn"|"bad", impact: string, summary: string)
+- MetricTile(label: string, value: string, subtitle: string, tone: "ok"|"warn"|"bad"|"neutral")
+- FxSpreadCard(pair: string, midMarketRate: string, appliedRate: string, spreadBps: number, dollarImpact: string, source: string, note: string)
+- FeeAuditTable(title: string, caseId: string, rows: [{item, expected, charged, status, note}])
+- EvidenceList(title: string, items: [{sourceType, recordId, field, excerpt}])
+- CorridorBarChart(title: string, subtitle: string, bars: [{label, value, displayValue, tone}])
+- SettlementGateCard(caseId: string, prompt: string, recommendedAction: string, amountAtRisk: string)
+- CalloutNote(title: string, body: string, tone: "ok"|"warn"|"bad"|"neutral")
+
+Rules:
+- Use only the facts provided in the JSON context. Never invent numbers.
+- For same-currency pairs (e.g., EUR → EUR), spreadBps MUST be 0.
+- Pick the best components for the user's question (e.g. include CorridorBarChart for comparisons, FxSpreadCard for FX questions, SettlementGateCard for approval/decision questions).
+- Every string must be valid double-quoted JSON string syntax. Every statement goes on its own line.`
+
+async function streamFromLiveLLM(
+	config: ActiveProviderConfig,
+	userPrompt: string,
+	caseContextJson: string,
+	onDelta: (text: string) => void,
+	signal: AbortSignal,
+): Promise<string> {
+	const timeoutController = new AbortController()
+	const timer = setTimeout(() => timeoutController.abort(), 18_000)
+	const combinedSignal = AbortSignal.any([signal, timeoutController.signal])
+
+	const messages = [
+		{ role: "system", content: OPENUI_SYSTEM_PROMPT },
+		{
+			role: "user",
+			content: `User question: ${userPrompt}\n\nCase data JSON:\n${caseContextJson}\n\nEmit ONLY the OpenUI Lang program starting with root = AuditStack([...], "md").`,
+		},
+	]
+
+	let fullText = ""
+	const pushClean = (rawChunk: string) => {
+		if (!rawChunk) return
+		fullText += rawChunk
+		onDelta(rawChunk)
+	}
+
+	try {
+		if (config.provider === "gemini") {
+			if (!config.apiKey) throw new Error("Missing Gemini API key")
+			const base = (config.baseURL || PROVIDER_DEFAULTS.gemini.baseURL || "").replace(/\/+$/, "")
+			const url = `${base}/models/${encodeURIComponent(config.modelName)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(config.apiKey)}`
+			const res = await fetch(url, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					systemInstruction: { parts: [{ text: OPENUI_SYSTEM_PROMPT }] },
+					contents: [{ role: "user", parts: [{ text: messages[1].content }] }],
+					generationConfig: { temperature: 0.2, maxOutputTokens: 1600 },
+				}),
+				signal: combinedSignal,
+			})
+			if (!res.ok || !res.body) {
+				throw new Error(`Gemini HTTP ${res.status}`)
+			}
+			const reader = res.body.getReader()
+			const decoder = new TextDecoder()
+			let buf = ""
+			while (true) {
+				const { value, done } = await reader.read()
+				if (done) break
+				buf += decoder.decode(value, { stream: true })
+				const lines = buf.split("\n")
+				buf = lines.pop() ?? ""
+				for (const line of lines) {
+					if (!line.startsWith("data:")) continue
+					const data = line.slice(5).trim()
+					if (!data || data === "[DONE]") continue
+					try {
+						const parsed = JSON.parse(data) as {
+							candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+						}
+						const delta = parsed.candidates?.[0]?.content?.parts?.[0]?.text ?? ""
+						pushClean(delta)
+					} catch {
+						// ignore partial SSE JSON
+					}
+				}
+			}
+			return fullText
+		}
+
+		if (config.provider === "anthropic") {
+			if (!config.apiKey) throw new Error("Missing Anthropic API key")
+			const base = (config.baseURL || PROVIDER_DEFAULTS.anthropic.baseURL || "").replace(/\/+$/, "")
+			const res = await fetch(`${base}/messages`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"x-api-key": config.apiKey,
+					"anthropic-version": "2023-06-01",
+				},
+				body: JSON.stringify({
+					model: config.modelName,
+					max_tokens: 1600,
+					temperature: 0.2,
+					stream: true,
+					system: OPENUI_SYSTEM_PROMPT,
+					messages: [{ role: "user", content: messages[1].content }],
+				}),
+				signal: combinedSignal,
+			})
+			if (!res.ok || !res.body) {
+				throw new Error(`Anthropic HTTP ${res.status}`)
+			}
+			const reader = res.body.getReader()
+			const decoder = new TextDecoder()
+			let buf = ""
+			while (true) {
+				const { value, done } = await reader.read()
+				if (done) break
+				buf += decoder.decode(value, { stream: true })
+				const lines = buf.split("\n")
+				buf = lines.pop() ?? ""
+				for (const line of lines) {
+					if (!line.startsWith("data:")) continue
+					const data = line.slice(5).trim()
+					if (!data || data === "[DONE]") continue
+					try {
+						const parsed = JSON.parse(data) as {
+							type?: string
+							delta?: { type?: string; text?: string }
+						}
+						if (parsed.type === "content_block_delta" && parsed.delta?.text) {
+							pushClean(parsed.delta.text)
+						}
+					} catch {
+						// ignore partial SSE JSON
+					}
+				}
+			}
+			return fullText
+		}
+
+		// OpenAI-compatible SSE (openai, nvidia, groq, openrouter, ollama)
+		if (config.provider !== "ollama" && !config.apiKey) {
+			throw new Error(`Missing ${config.provider} API key`)
+		}
+		const base = (config.baseURL || PROVIDER_DEFAULTS[config.provider].baseURL || "").replace(/\/+$/, "")
+		const headers: Record<string, string> = { "Content-Type": "application/json" }
+		if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`
+
+		const res = await fetch(`${base}/chat/completions`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				model: config.modelName,
+				messages,
+				temperature: 0.2,
+				max_tokens: 1600,
+				stream: true,
+			}),
+			signal: combinedSignal,
+		})
+		if (!res.ok || !res.body) {
+			throw new Error(`${config.provider} HTTP ${res.status}`)
+		}
+
+		const reader = res.body.getReader()
+		const decoder = new TextDecoder()
+		let buf = ""
+		while (true) {
+			const { value, done } = await reader.read()
+			if (done) break
+			buf += decoder.decode(value, { stream: true })
+			const lines = buf.split("\n")
+			buf = lines.pop() ?? ""
+			for (const line of lines) {
+				if (!line.startsWith("data:")) continue
+				const data = line.slice(5).trim()
+				if (!data || data === "[DONE]") continue
+				try {
+					const parsed = JSON.parse(data) as {
+						choices?: Array<{ delta?: { content?: string } }>
+					}
+					const delta = parsed.choices?.[0]?.delta?.content ?? ""
+					pushClean(delta)
+				} catch {
+					// ignore partial SSE JSON
+				}
+			}
+		}
+		return fullText
+	} finally {
+		clearTimeout(timer)
+	}
+}
+
+function stripMarkdownFences(raw: string): string {
+	const trimmed = raw.trim()
+	const fenced = trimmed.match(/```(?:openui|openui-lang|js|ts|txt)?\s*([\s\S]*?)```/i)
+	if (fenced) return fenced[1].trim()
+	return trimmed.replace(/^```[a-z-]*\s*/i, "").replace(/\s*```$/, "").trim()
+}
+
 export async function POST(request: Request) {
 	const denied = await authorizeCorridorRequest(request, "viewer")
 	if (denied) return denied
@@ -364,9 +572,11 @@ export async function POST(request: Request) {
 
 	let cases: SettlementCase[] = []
 	let source: "live-cases" | "demo-dataset" = "live-cases"
+	let llmConfig: ActiveProviderConfig | null = null
 	try {
 		const orchestrator = initCorridorOrchestrator()
 		cases = [...orchestrator.state.casesById.values()]
+		llmConfig = orchestrator.router.getConfig()
 	} catch {
 		cases = []
 	}
@@ -378,33 +588,96 @@ export async function POST(request: Request) {
 	const { program, rawText, caseId } = buildOpenUIProgram(prompt, mode, cases, body.caseId)
 	const encoder = new TextEncoder()
 
+	const hasLlmConfigured = Boolean(
+		llmConfig && (llmConfig.apiKey?.trim() || llmConfig.provider === "ollama"),
+	)
+	const providerLabel = llmConfig
+		? `${llmConfig.provider} · ${llmConfig.modelName}`
+		: "unconfigured"
+
+	// Build compact structured context for the LLM
+	const analyses = cases.map(analyzeCase)
+	const contextPayload =
+		mode === "compare"
+			? { mode, cases: analyses.slice(0, 6) }
+			: {
+					mode,
+					selectedCase: analyses.find((a) => a.caseId === caseId) ?? analyses[0] ?? null,
+				}
+
 	const stream = new ReadableStream({
 		async start(controller) {
-			// First frame: metadata JSON line including rawText for the Burn comparison toggle
-			controller.enqueue(
-				encoder.encode(
-					JSON.stringify({ type: "meta", source, mode, caseId, rawText }) + "\n",
-				),
-			)
-
-			// Stream OpenUI Lang line-by-line / chunk-by-chunk so judges see live UI assembly
-			const lines = program.split("\n")
-			for (const line of lines) {
-				const chunkSize = 48
-				for (let i = 0; i < line.length; i += chunkSize) {
-					const delta = line.slice(i, i + chunkSize)
-					controller.enqueue(
-						encoder.encode(JSON.stringify({ type: "delta", text: delta }) + "\n"),
-					)
-					await new Promise((r) => setTimeout(r, 18))
-				}
-				controller.enqueue(
-					encoder.encode(JSON.stringify({ type: "delta", text: "\n" }) + "\n"),
-				)
-				await new Promise((r) => setTimeout(r, 55))
+			const send = (obj: Record<string, unknown>) => {
+				controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"))
 			}
 
-			controller.enqueue(encoder.encode(JSON.stringify({ type: "done" }) + "\n"))
+			// First frame: metadata JSON line including rawText for the Burn comparison toggle
+			send({
+				type: "meta",
+				source,
+				mode,
+				caseId,
+				rawText,
+				engine: hasLlmConfigured ? "live-llm" : "fallback-synthesizer",
+				provider: providerLabel,
+			})
+
+			let usedFallback = !hasLlmConfigured
+			let fallbackReason = hasLlmConfigured ? "" : "no API key configured"
+
+			if (hasLlmConfigured && llmConfig) {
+				let streamedSoFar = ""
+				try {
+					const fullRaw = await streamFromLiveLLM(
+						llmConfig,
+						prompt,
+						JSON.stringify(contextPayload, null, 2).slice(0, 9000),
+						(delta) => {
+							streamedSoFar += delta
+							const cleaned = stripMarkdownFences(streamedSoFar)
+							// Replace snapshot once cleaned fences change; stream delta normally when clean
+							send({ type: "replace", text: cleaned })
+						},
+						request.signal,
+					)
+					const finalClean = stripMarkdownFences(fullRaw)
+					if (!finalClean || !/^\s*root\s*=/m.test(finalClean)) {
+						usedFallback = true
+						fallbackReason = "LLM returned non-OpenUI output"
+					} else {
+						send({ type: "replace", text: finalClean })
+					}
+				} catch (err) {
+					usedFallback = true
+					fallbackReason = err instanceof Error ? err.message : "LLM request failed"
+				}
+			}
+
+			if (usedFallback) {
+				send({
+					type: "engine",
+					engine: "fallback-synthesizer",
+					provider: providerLabel,
+					reason: fallbackReason,
+				})
+				// Reset to clean deterministic OpenUI Lang program before streaming
+				send({ type: "replace", text: "" })
+				const lines = program.split("\n")
+				let acc = ""
+				for (const line of lines) {
+					const chunkSize = 48
+					for (let i = 0; i < line.length; i += chunkSize) {
+						acc += line.slice(i, i + chunkSize)
+						send({ type: "delta", text: line.slice(i, i + chunkSize) })
+						await new Promise((r) => setTimeout(r, 18))
+					}
+					acc += "\n"
+					send({ type: "delta", text: "\n" })
+					await new Promise((r) => setTimeout(r, 55))
+				}
+			}
+
+			send({ type: "done" })
 			controller.close()
 		},
 	})
@@ -414,6 +687,7 @@ export async function POST(request: Request) {
 			"Content-Type": "application/x-ndjson; charset=utf-8",
 			"Cache-Control": "no-cache, no-transform",
 			"X-OpenUI-Source": source,
+			"X-OpenUI-Engine": hasLlmConfigured ? "live-llm" : "fallback-synthesizer",
 		},
 	})
 }

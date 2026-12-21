@@ -68,6 +68,9 @@ export function OpenUILiveView({
 	const [openuiResponse, setOpenuiResponse] = useState<string>("")
 	const [rawText, setRawText] = useState<string>("")
 	const [sourceKind, setSourceKind] = useState<string>("demo-dataset")
+	const [engineKind, setEngineKind] = useState<"live-llm" | "fallback-synthesizer">("fallback-synthesizer")
+	const [engineProvider, setEngineProvider] = useState<string>("")
+	const [fallbackReason, setFallbackReason] = useState<string>("")
 	const [resolvedCaseId, setResolvedCaseId] = useState<string>("")
 	const [isStreaming, setIsStreaming] = useState(false)
 	const [burning, setBurning] = useState(false)
@@ -126,13 +129,37 @@ export function OpenUILiveView({
 						const trimmed = line.trim()
 						if (!trimmed) continue
 						const evt = JSON.parse(trimmed) as
-							| { type: "meta"; source: string; caseId: string; rawText: string }
+							| {
+									type: "meta"
+									source: string
+									caseId: string
+									rawText: string
+									engine?: "live-llm" | "fallback-synthesizer"
+									provider?: string
+							  }
+							| {
+									type: "engine"
+									engine: "live-llm" | "fallback-synthesizer"
+									provider?: string
+									reason?: string
+							  }
+							| { type: "replace"; text: string }
 							| { type: "delta"; text: string }
 							| { type: "done" }
 						if (evt.type === "meta") {
 							setSourceKind(evt.source)
 							setResolvedCaseId(evt.caseId)
 							setRawText(evt.rawText)
+							if (evt.engine) setEngineKind(evt.engine)
+							setEngineProvider(evt.provider ?? "")
+							setFallbackReason("")
+						} else if (evt.type === "engine") {
+							setEngineKind(evt.engine)
+							if (evt.provider) setEngineProvider(evt.provider)
+							setFallbackReason(evt.reason ?? "")
+						} else if (evt.type === "replace") {
+							acc = evt.text
+							setOpenuiResponse(acc)
 						} else if (evt.type === "delta") {
 							acc += evt.text
 							setOpenuiResponse(acc)
@@ -255,6 +282,19 @@ export function OpenUILiveView({
 									showing: {resolvedCaseId}
 								</span>
 							)}
+							<span
+								title={fallbackReason || undefined}
+								className={cn(
+									"rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold",
+									engineKind === "live-llm"
+										? "border-emerald-500/40 bg-emerald-950/60 text-emerald-300"
+										: "border-[#674b23] bg-[#2c2111]/70 text-[#f0c77f]",
+								)}
+							>
+								{engineKind === "live-llm"
+									? `engine: live-llm (${engineProvider})`
+									: `engine: fallback${fallbackReason ? ` · ${fallbackReason}` : ""}`}
+							</span>
 						</div>
 						<h1 className="text-xl font-extrabold tracking-tight text-white">
 							Stop reading payment audit essays — answer with live UI
