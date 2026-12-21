@@ -67,6 +67,7 @@ import { InboundSourcesView } from "./inbound-sources-view"
 import { CaseQueuePanel, LiveRunConsole, RunTracePanel } from "./live-run-console"
 import { OpenUILiveView } from "./openui-live-view"
 import { RawVaultView } from "./raw-vault-view"
+import { RightPanelStartView, RightPanelTabBar, type InspectorTabId } from "./right-panel-chrome"
 import { type SettingsSection, SettingsView } from "./settings-view"
 import { type RuntimeConsoleEvent, WorkbenchTerminal } from "./workbench-terminal"
 import {
@@ -75,7 +76,7 @@ import {
 	workspacePath,
 } from "./workspace-routes"
 
-type RightTab = "cases" | "artifacts" | "ledger" | "flags"
+type RightTab = InspectorTabId
 type ModalTab = "ledger" | "technical" | "letter" | "preview" | "trace"
 type ColorTheme = "dark" | "light"
 
@@ -138,6 +139,28 @@ export function CorridorWorkspace({
 	const themeToggleRef = useRef<HTMLButtonElement>(null)
 	const [view, setView] = useState<WorkspaceView>(initialView ?? routeLocation?.view ?? "stream")
 	const [rightTab, setRightTab] = useState<RightTab>("cases")
+	const [openRightTabs, setOpenRightTabs] = useState<RightTab[]>(["cases", "flags", "artifacts", "ledger"])
+	const [rightSplitMode, setRightSplitMode] = useState(false)
+	const [rightFullscreen, setRightFullscreen] = useState(false)
+	const openRightInspectorTab = useCallback((tab: RightTab) => {
+		setOpenRightTabs((prev) => (prev.includes(tab) ? prev : [...prev, tab]))
+		setRightTab(tab)
+		setRightCollapsed(false)
+		setRightDrawerOpen(true)
+	}, [])
+	const closeRightInspectorTab = useCallback((tab: RightTab) => {
+		setOpenRightTabs((prev) => {
+			const remaining = prev.filter((t) => t !== tab)
+			if (remaining.length === 0) {
+				setRightTab("start")
+				return ["start"]
+			}
+			if (rightTab === tab) {
+				setRightTab(remaining[remaining.length - 1])
+			}
+			return remaining
+		})
+	}, [rightTab])
 	const [flaggedFees, setFlaggedFees] = useState<Array<{ caseId: string; item: string; charged?: string; expected?: string }>>([])
 	const refreshFlaggedFees = useCallback(async () => {
 		try {
@@ -608,6 +631,15 @@ export function CorridorWorkspace({
 			} else if (!event.altKey && event.key.toLowerCase() === "j") {
 				event.preventDefault()
 				setTerminalOpen((value) => !value)
+			} else if (!event.altKey && event.key === "\\") {
+				event.preventDefault()
+				setRightCollapsed(false)
+				setRightFullscreen(false)
+				setRightSplitMode((value) => !value)
+			} else if (event.altKey && event.key === "Enter") {
+				event.preventDefault()
+				setRightCollapsed(false)
+				setRightFullscreen((value) => !value)
 			}
 		}
 		window.addEventListener("keydown", onKeyDown)
@@ -1413,9 +1445,7 @@ export function CorridorWorkspace({
 							onOpenVault={() => navigateToView("vault")}
 							onOpenFlaggedPanel={() => {
 								void refreshFlaggedFees()
-								setRightTab("flags")
-								setRightCollapsed(false)
-								setRightDrawerOpen(true)
+								openRightInspectorTab("flags")
 							}}
 						/>
 					)}
@@ -1562,10 +1592,12 @@ export function CorridorWorkspace({
 					/>
 				</main>
 
-				{/* RIGHT PANEL: 3-TAB ARTIFACTS, CASES & LEDGER */}
+				{/* RIGHT PANEL: BROWSER-TAB INSPECTOR (CASES, FLAGS, ARTIFACTS, LEDGER, START) */}
 				<aside className={cn(
-					"workbench-inspector min-w-0 flex-col overflow-hidden rounded-xl border border-[#1c2a33] bg-[#0d141b]",
+					"workbench-inspector min-w-0 flex-col overflow-hidden rounded-xl border border-[#1c2a33] bg-[#0d141b] transition-[width] duration-200",
 					rightCollapsed ? "items-center" : "",
+					rightFullscreen ? "fixed inset-2 z-40 shadow-2xl" : "",
+					!rightFullscreen && rightSplitMode && !rightCollapsed ? "md:w-[540px]" : "",
 					rightDrawerOpen ? "mobile-inspector-open" : "",
 				)}>
 					{rightCollapsed ? (
@@ -1576,37 +1608,42 @@ export function CorridorWorkspace({
 								{ id: "flags" as const, label: `Flagged (${flaggedFees.length})`, icon: Flag },
 								{ id: "artifacts" as const, label: "Artifacts", icon: Download },
 								{ id: "ledger" as const, label: "Ledger", icon: BarChart3 },
-							].map((tab) => <button key={tab.id} type="button" data-tooltip={tab.label} aria-label={tab.label} onClick={() => { setRightTab(tab.id); setRightCollapsed(false) }} className={cn("rounded p-2", rightTab === tab.id ? "bg-[#101820] text-[#e3edef]" : "text-[#81949a] hover:bg-[#080d12]")}><tab.icon className="h-4 w-4" /></button>)}
+							].map((tab) => <button key={tab.id} type="button" data-tooltip={tab.label} aria-label={tab.label} onClick={() => openRightInspectorTab(tab.id)} className={cn("rounded p-2", rightTab === tab.id ? "bg-[#101820] text-[#e3edef]" : "text-[#81949a] hover:bg-[#080d12]")}><tab.icon className="h-4 w-4" /></button>)}
 						</div>
 					) : <>
-					<div className="m-2 flex items-center gap-1">
-					<div className="grid min-w-0 flex-1 grid-cols-4 gap-1 rounded-md border border-[#1c2a33] bg-[#101820] p-1">
-						{[
-							{ id: "cases" as const, label: `Cases ${verdicts.length}` },
-							{ id: "flags" as const, label: `Flags ${flaggedFees.length}` },
-							{ id: "artifacts" as const, label: "Artifacts" },
-							{ id: "ledger" as const, label: "Ledger" },
-						].map((tab) => (
-							<button
-								key={tab.id}
-								type="button"
-								onClick={() => setRightTab(tab.id)}
-								className={cn(
-									"rounded py-1.5 text-[11.5px] font-semibold transition-all",
-									rightTab === tab.id
-										? "bg-[#0d141b] text-[#e3edef] shadow-sm"
-										: "text-[#81949a] hover:text-[#e3edef]",
-								)}
-							>
-								{tab.label}
-							</button>
-						))}
-					</div>
-						<button type="button" onClick={() => { setRightCollapsed(true); setRightDrawerOpen(false) }} data-tooltip="Collapse inspection panel (Ctrl+Alt+B)" aria-label="Collapse inspection panel" className="hidden rounded p-1.5 text-[#71858c] hover:bg-[#101820] hover:text-[#c7d3d6] md:inline-flex"><PanelRightClose className="h-4 w-4" /></button>
-						<button type="button" onClick={() => setRightDrawerOpen(false)} data-tooltip="Close inspector" aria-label="Close inspector" className="rounded p-1.5 text-[#71858c] hover:bg-[#101820] hover:text-[#c7d3d6] md:hidden"><X className="h-4 w-4" /></button>
-					</div>
+					<RightPanelTabBar
+						openTabs={openRightTabs}
+						activeTab={rightTab}
+						counts={{ cases: verdicts.length, flags: flaggedFees.length }}
+						splitMode={rightSplitMode}
+						fullscreen={rightFullscreen}
+						onSelectTab={(tab) => setRightTab(tab)}
+						onCloseTab={closeRightInspectorTab}
+						onNewTab={() => openRightInspectorTab("start")}
+						onToggleSplit={() => {
+							setRightFullscreen(false)
+							setRightSplitMode((v) => !v)
+						}}
+						onToggleFullscreen={() => setRightFullscreen((v) => !v)}
+						onCollapse={() => {
+							setRightFullscreen(false)
+							setRightCollapsed(true)
+							setRightDrawerOpen(false)
+						}}
+						onCloseMobile={() => setRightDrawerOpen(false)}
+					/>
 
-					<div className="flex-1 space-y-2 overflow-y-auto px-3 pb-4">
+					<div className="flex-1 space-y-2 overflow-y-auto px-3 pb-4 pt-2">
+						{rightTab === "start" && (
+							<RightPanelStartView
+								counts={{ cases: verdicts.length, flags: flaggedFees.length, ledger: ledgerEvents.length }}
+								onOpenTab={openRightInspectorTab}
+								onOpenOpenUILive={() => {
+									setRightFullscreen(false)
+									navigateToView("openui")
+								}}
+							/>
+						)}
 						{rightTab === "cases" &&
 							(verdicts.length === 0 ? (
 								<div className="px-1 py-3 text-xs text-[#81949a]">
