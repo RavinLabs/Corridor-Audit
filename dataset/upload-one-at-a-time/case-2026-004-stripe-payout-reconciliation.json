@@ -1,0 +1,81 @@
+{
+    "caseId": "CR-2026-004",
+    "title": "Stripe Payout Reconciliation - Shopify Plus Merchant → Bank Account",
+    "channelLabel": "Stripe Payout Reconciliation Report + Invoice",
+    "settlementEvidence": "observed",
+    "createdAt": "2026-03-12T09:30:00.000Z",
+    "invoice": {
+        "invoiceId": "SHOP-INV-2026-03-001",
+        "vendorOrClient": "FashionForward GmbH (merchant)",
+        "vendorIban": "DE77100000000000000000",
+        "vendorBic": "COBADEFFXXX",
+        "vendorAddress": "Koenigsallee 45, 40212 Duesseldorf, Germany",
+        "vendorVatId": "DE123456789",
+        "issueDate": "2026-03-01",
+        "dueDate": "2026-03-07",
+        "expectedAmount": {
+            "amountMinor": 12945000,
+            "currency": "EUR"
+        },
+        "expectedSettlementCurrency": "EUR",
+        "contractedChargeBearer": "SHA",
+        "withholdingTaxRateBps": 0,
+        "taxMinor": 0,
+        "lineItems": [
+            {
+                "description": "Shopify Plus enterprise order, March 2026",
+                "quantity": 1,
+                "unitPriceMinor": 12945000,
+                "lineTotalMinor": 12945000
+            }
+        ],
+        "remittanceHint": "SHOP-INV-2026-03-001 / Stripe merchant account acct_1AbC2DeF3GhIjK",
+        "priorAccountRef": "STR-MERCH-001",
+        "sourceRefs": [
+            {
+                "sourceType": "invoice",
+                "recordId": "SHOP-INV-2026-03-001",
+                "field": "invoice_totals",
+                "rawExcerpt": "FashionForward GmbH sales invoice SHOP-INV-2026-03-001; issued 2026-03-01; billed to a Shopify Plus enterprise customer; gross EUR 129,450.00; due 2026-03-07; merchant settlement account ending 3001."
+            }
+        ]
+    },
+    "wire": {
+        "wireId": "po_3Kq9LmPayout001",
+        "transactionRef": "po_3Kq9LmPayout001",
+        "format": "platform_payout",
+        "platformName": "stripe",
+        "rawText": "Payout ID: po_3Kq9LmPayout001; Amount: 128155.50 EUR; Arrival Date: 2026-03-12; Created: 2026-03-11T14:30:00Z; Status: paid; Destination: FashionForward GmbH merchant bank account; Invoice reference: SHOP-INV-2026-03-001\nReconciliation detail:\n- txn_3Kq9LmPayout001_01: card charge for SHOP-INV-2026-03-001, EUR 129,450.00 gross, EUR -1,294.50 processing fee, EUR 128,155.50 net\n- payout po_3Kq9LmPayout001: EUR 128,155.50 paid to bank\nComponent net EUR 128,155.50 equals the payout and bank deposit.",
+        "valueDate": "2026-03-12",
+        "instructedAmount": {
+            "amountMinor": 12945000,
+            "currency": "EUR"
+        },
+        "settledAmount": {
+            "amountMinor": 12815550,
+            "currency": "EUR"
+        },
+        "bankAppliedRate": 1,
+        "chargeBearer": "SHA",
+        "platformFee": {
+            "amountMinor": 129450,
+            "currency": "EUR"
+        },
+        "senderCharges": [],
+        "receiverCharges": [],
+        "remittanceInfo": "SHOP-INV-2026-03-001 / Merchant account acct_1AbC2DeF3GhIjK",
+        "senderName": "Stripe Payments Europe Ltd",
+        "senderAddress": "1 Grand Canal Street Lower, Dublin 2, D02 H210, Ireland",
+        "beneficiaryName": "FashionForward GmbH",
+        "beneficiaryAddress": "Koenigsallee 45, 40212 Duesseldorf, Germany",
+        "beneficiaryAccountRef": "DE77100000000000000000",
+        "sourceRefs": [
+            {
+                "sourceType": "platform_csv",
+                "recordId": "po_3Kq9LmPayout001",
+                "field": "payout_reconciliation",
+                "rawExcerpt": "Stripe payout reconciliation; payout po_3Kq9LmPayout001; 2026-03-12; customer charge SHOP-INV-2026-03-001 gross EUR 129,450.00; processing fee EUR 1,294.50; net EUR 128,155.50; payout and bank deposit EUR 128,155.50 to FashionForward GmbH."
+            }
+        ]
+    }
+}

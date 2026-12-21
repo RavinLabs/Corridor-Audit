@@ -1,0 +1,81 @@
+{
+    "caseId": "CR-2026-005",
+    "title": "PayPal Express Checkout Payout - GlobalShop Ltd → Merchant Account",
+    "channelLabel": "PayPal Activity Download + Invoice",
+    "settlementEvidence": "observed",
+    "createdAt": "2026-03-08T14:20:00.000Z",
+    "invoice": {
+        "invoiceId": "GS-INV-2026-03-08921",
+        "vendorOrClient": "FashionForward GmbH (merchant)",
+        "vendorIban": "DE77100000000000000000",
+        "vendorBic": "COBADEFFXXX",
+        "vendorAddress": "Koenigsallee 45, 40212 Duesseldorf, Germany",
+        "vendorVatId": "DE123456789",
+        "issueDate": "2026-03-01",
+        "dueDate": "2026-03-07",
+        "expectedAmount": {
+            "amountMinor": 4567890,
+            "currency": "EUR"
+        },
+        "expectedSettlementCurrency": "EUR",
+        "contractedChargeBearer": "SHA",
+        "withholdingTaxRateBps": 0,
+        "taxMinor": 0,
+        "lineItems": [
+            {
+                "description": "Enterprise order sold by FashionForward GmbH to GlobalShop Ltd",
+                "quantity": 1,
+                "unitPriceMinor": 4567890,
+                "lineTotalMinor": 4567890
+            }
+        ],
+        "remittanceHint": "GS-INV-2026-03-08921 / PayPal transaction PP-TXN-20260305-08921",
+        "priorAccountRef": "PP-MERCH-001",
+        "sourceRefs": [
+            {
+                "sourceType": "invoice",
+                "recordId": "GS-INV-2026-03-08921",
+                "field": "invoice_totals",
+                "rawExcerpt": "FashionForward GmbH sales invoice GS-INV-2026-03-08921; issued 2026-03-01; billed to GlobalShop Ltd; gross EUR 45,678.90; due 2026-03-07; settlement requested to the merchant account."
+            }
+        ]
+    },
+    "wire": {
+        "wireId": "PP-TR-20260305-08921",
+        "transactionRef": "PP-TXN-20260305-08921",
+        "format": "platform_payout",
+        "platformName": "paypal",
+        "rawText": "Date: 05/03/2026; Time: 14:15 CET; Payer: GlobalShop Ltd; Payee: FashionForward GmbH; Type: Express Checkout Payment; Status: Completed; Currency: EUR; Gross: 45678.90; Fee: -1370.37; Net: 44308.53; Payer email: finance@globalshop.com; Payee email: finance@fashionforward.example; Transaction ID: PP-TXN-20260305-08921; Reference: GS-INV-2026-03-08921",
+        "valueDate": "2026-03-05",
+        "instructedAmount": {
+            "amountMinor": 4567890,
+            "currency": "EUR"
+        },
+        "settledAmount": {
+            "amountMinor": 4430853,
+            "currency": "EUR"
+        },
+        "bankAppliedRate": 1,
+        "chargeBearer": "SHA",
+        "platformFee": {
+            "amountMinor": 137037,
+            "currency": "EUR"
+        },
+        "senderCharges": [],
+        "receiverCharges": [],
+        "remittanceInfo": "GS-INV-2026-03-08921 / Merchant ID: MERCH_1A2B3C4D",
+        "senderName": "GlobalShop Ltd",
+        "senderAddress": "100 High Street, London EC1A 1BB, United Kingdom",
+        "beneficiaryName": "FashionForward GmbH",
+        "beneficiaryAddress": "Königsallee 45, 40212 Düsseldorf, Germany",
+        "beneficiaryAccountRef": "PAYPAL-MERCHANT-ID",
+        "sourceRefs": [
+            {
+                "sourceType": "platform_csv",
+                "recordId": "PP-TXN-20260305-08921",
+                "field": "activity_download",
+                "rawExcerpt": "PayPal Activity Download; 05/03/2026 14:15 CET; payer GlobalShop Ltd; payee FashionForward GmbH; completed sale; gross EUR 45,678.90; fee EUR 1,370.37; net EUR 44,308.53; transaction PP-TXN-20260305-08921; reference GS-INV-2026-03-08921."
+            }
+        ]
+    }
+}

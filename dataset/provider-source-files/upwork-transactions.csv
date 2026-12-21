@@ -1,0 +1,21 @@
+Date,Description,Amount,Type,Reference ID,Client/Team,Contract Title
+05/03/2026,"Hourly payment from TechStart Inc",5000.00,Hourly,UPW-TR-2026-0305-001,TechStart Inc,Mobile App UI/UX Redesign
+05/03/2026,"Service Fee - TechStart Inc",-500.00,Service Fee,UPW-FE-2026-0305-001,TechStart Inc,Mobile App UI/UX Redesign
+05/03/2026,"Spanish Withholding Tax",-75.00,Tax,UPW-TX-2026-0305-001,TechStart Inc,Mobile App UI/UX Redesign
+28/02/2026,"Fixed-price payment from TechStart Inc",5000.00,Fixed Price,UPW-TR-2026-0228-001,TechStart Inc,Mobile App UI/UX Redesign
+28/02/2026,"Service Fee - TechStart Inc",-500.00,Service Fee,UPW-FE-2026-0228-001,TechStart Inc,Mobile App UI/UX Redesign
+27/02/2026,"Hourly payment from GlobalTech Solutions",8500.00,Hourly,UPW-TR-2026-0227-001,GlobalTech Solutions,React Native Mobile App Development
+27/02/2026,"Service Fee - GlobalTech Solutions",-850.00,Service Fee,UPW-FE-2026-0227-001,GlobalTech Solutions,React Native Mobile App Development
+27/02/2026,"Portuguese Withholding Tax",-170.00,Tax,UPW-TX-2026-0227-001,GlobalTech Solutions,React Native Mobile App Development
+26/02/2026,"Fixed-price payment from GlobalTech Solutions",8500.00,Fixed Price,UPW-TR-2026-0226-001,GlobalTech Solutions,React Native Mobile App Development
+26/02/2026,"Service Fee - GlobalTech Solutions",-850.00,Service Fee,UPW-FE-2026-0226-001,GlobalTech Solutions,React Native Mobile App Development
+25/02/2026,"Hourly payment from TechStart Inc",5000.00,Hourly,UPW-TR-2026-0225-001,TechStart Inc,Mobile App UI/UX Redesign
+25/02/2026,"Service Fee - TechStart Inc",-500.00,Service Fee,UPW-FE-2026-0225-001,TechStart Inc,Mobile App UI/UX Redesign
+24/02/2026,"Fixed-price payment from TechStart Inc",5000.00,Fixed Price,UPW-TR-2026-0224-001,TechStart Inc,Mobile App UI/UX Redesign
+24/02/2026,"Service Fee - TechStart Inc",-500.00,Service Fee,UPW-FE-2026-0224-001,TechStart Inc,Mobile App UI/UX Redesign
+23/02/2026,"Hourly payment from TechStart Inc",5000.00,Hourly,UPW-TR-2026-0223-001,TechStart Inc,Mobile App UI/UX Redesign
+23/02/2026,"Service Fee - TechStart Inc",-500.00,Service Fee,UPW-FE-2026-0223-001,TechStart Inc,Mobile App UI/UX Redesign
+22/02/2026,"Hourly payment from TechStart Inc",5000.00,Hourly,UPW-TR-2026-0222-001,TechStart Inc,Mobile App UI/UX Redesign
+22/02/2026,"Service Fee - TechStart Inc",-500.00,Service Fee,UPW-FE-2026-0222-001,TechStart Inc,Mobile App UI/UX Redesign
+21/02/2026,"Fixed-price payment from TechStart Inc",5000.00,Fixed Price,UPW-TR-2026-0221-001,TechStart Inc,Mobile App UI/UX Redesign
+21/02/2026,"Service Fee - TechStart Inc",-500.00,Service Fee,UPW-FE-2026-0221-001,TechStart Inc,Mobile App UI/UX Redesign

@@ -1,0 +1,78 @@
+{
+    "caseId": "CASE-2026-006",
+    "title": "PayPal Express Checkout payout - Enterprise Corp annual license",
+    "channelLabel": "PayPal Activity Download + invoice record",
+    "settlementEvidence": "observed",
+    "createdAt": "2026-11-25T09:25:00.000Z",
+    "invoice": {
+        "invoiceId": "INV-2026-11-04",
+        "vendorOrClient": "Fable Works GmbH (merchant)",
+        "vendorIban": "DE21200000000000000000",
+        "vendorBic": "COBADEFF",
+        "issueDate": "2026-11-04",
+        "dueDate": "2026-11-18",
+        "expectedAmount": {
+            "amountMinor": 750000,
+            "currency": "EUR"
+        },
+        "expectedSettlementCurrency": "EUR",
+        "contractedChargeBearer": "SHA",
+        "withholdingTaxRateBps": 0,
+        "taxMinor": 119748,
+        "taxCountry": "DE",
+        "lineItems": [
+            {
+                "description": "Annual enterprise software license, net of VAT",
+                "quantity": 1,
+                "unitPriceMinor": 630252,
+                "lineTotalMinor": 630252
+            }
+        ],
+        "remittanceHint": "INV-2026-11-04",
+        "priorAccountRef": "EC-2026-11-001",
+        "sourceRefs": [
+            {
+                "sourceType": "invoice",
+                "recordId": "INV-2026-11-04",
+                "field": "invoice_totals",
+                "rawExcerpt": "Fable Works GmbH invoice INV-2026-11-04; issued 2026-11-04; billed to Enterprise Corp GmbH; total EUR 7,500.00 including EUR 1,197.48 VAT; net EUR 6,302.52; due 2026-11-18; SHA charge bearer; merchant settlement account ending 3001."
+            }
+        ]
+    },
+    "wire": {
+        "wireId": "PP-TR-20261115-001",
+        "transactionRef": "PP-TXN-20261115-001",
+        "format": "platform_payout",
+        "platformName": "paypal",
+        "rawText": "Date: 15/11/2026; Time: 14:15 CET; Payer: Enterprise Corp GmbH; Payee: Fable Works GmbH; Type: Express Checkout Payment; Status: Completed; Currency: EUR; Gross: 7500.00; Fee: -247.50; Net: 7252.50; Transaction ID: PP-TXN-20261115-001; Reference: INV-2026-11-04",
+        "valueDate": "2026-11-15",
+        "instructedAmount": {
+            "amountMinor": 750000,
+            "currency": "EUR"
+        },
+        "settledAmount": {
+            "amountMinor": 725250,
+            "currency": "EUR"
+        },
+        "bankAppliedRate": 1,
+        "chargeBearer": "SHA",
+        "platformFee": {
+            "amountMinor": 24750,
+            "currency": "EUR"
+        },
+        "senderCharges": [],
+        "receiverCharges": [],
+        "remittanceInfo": "INV-2026-11-04",
+        "senderName": "Enterprise Corp GmbH",
+        "beneficiaryName": "Fable Works GmbH",
+        "beneficiaryAccountRef": "PAYPAL-MERCHANT-ID",
+        "sourceRefs": [
+            {
+                "sourceType": "platform_csv",
+                "recordId": "PP-TXN-20261115-001",
+                "field": "activity_download",
+                "rawExcerpt": "PayPal Activity Download; 15/11/2026 14:15 CET; payer Enterprise Corp GmbH; payee Fable Works GmbH; completed sale; gross EUR 7,500.00; fee EUR 247.50; net EUR 7,252.50; transaction PP-TXN-20261115-001; reference INV-2026-11-04."
+            }
+        ]
+    }
+}
