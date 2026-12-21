@@ -1875,7 +1875,7 @@ export function RunTracePanel({
 	}
 
 	return (
-		<div className="console-shell h-full min-h-0 p-2">
+		<div className="console-shell h-full min-h-0 overflow-hidden rounded-xl">
 			<StreamPanel
 				entry={entry}
 				timeline={timeline}
