@@ -138,8 +138,43 @@ export function CorridorWorkspace({
 	const [recoveryOverlayVisible, setRecoveryOverlayVisible] = useState(true)
 	const themeToggleRef = useRef<HTMLButtonElement>(null)
 	const [view, setView] = useState<WorkspaceView>(initialView ?? routeLocation?.view ?? "stream")
-	const [rightTab, setRightTab] = useState<RightTab>("cases")
-	const [openRightTabs, setOpenRightTabs] = useState<RightTab[]>(["cases", "flags", "artifacts", "ledger"])
+	const [rightTab, setRightTab] = useState<RightTab>("start")
+	const [openRightTabs, setOpenRightTabs] = useState<RightTab[]>(["start"])
+	const rightTabsHydratedRef = useRef(false)
+	useEffect(() => {
+		try {
+			const raw = window.localStorage.getItem("corridor-right-panel-tabs-v1")
+			if (raw) {
+				const parsed = JSON.parse(raw) as { openTabs?: RightTab[]; activeTab?: RightTab }
+				const allowed: RightTab[] = ["cases", "flags", "artifacts", "ledger", "start"]
+				const cleanTabs = (Array.isArray(parsed.openTabs) ? parsed.openTabs : []).filter((t): t is RightTab =>
+					allowed.includes(t),
+				)
+				if (cleanTabs.length > 0) {
+					setOpenRightTabs(cleanTabs)
+					if (parsed.activeTab && cleanTabs.includes(parsed.activeTab)) {
+						setRightTab(parsed.activeTab)
+					} else {
+						setRightTab(cleanTabs[0])
+					}
+				}
+			}
+		} catch {
+			// ignore storage errors
+		}
+		rightTabsHydratedRef.current = true
+	}, [])
+	useEffect(() => {
+		if (!rightTabsHydratedRef.current) return
+		try {
+			window.localStorage.setItem(
+				"corridor-right-panel-tabs-v1",
+				JSON.stringify({ openTabs: openRightTabs, activeTab: rightTab }),
+			)
+		} catch {
+			// ignore storage errors
+		}
+	}, [openRightTabs, rightTab])
 	const [rightSplitMode, setRightSplitMode] = useState(false)
 	const [rightFullscreen, setRightFullscreen] = useState(false)
 	const openRightInspectorTab = useCallback((tab: RightTab) => {
