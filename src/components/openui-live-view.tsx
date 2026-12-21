@@ -195,27 +195,12 @@ export function OpenUILiveView({
 				const decision = String(params.decision ?? "approve") as "approve" | "reject" | "stop"
 				const reason = String(params.reason ?? "Resolved via OpenUI Live Gate")
 
+				const hasPendingBreakpoint = Boolean(caseId && casesMap[caseId]?.pending)
 				let persisted = false
-				if (onResolveBreakpoint && caseId && casesMap[caseId]) {
-					try {
-						await onResolveBreakpoint(caseId, decision, reason)
-						persisted = true
-					} catch {
-						persisted = false
-					}
-				}
 
-				if (!persisted && caseId) {
-					try {
-						const r = await fetch(`/api/breakpoints/${encodeURIComponent(caseId)}/resolve`, {
-							method: "POST",
-							headers: { "Content-Type": "application/json" },
-							body: JSON.stringify({ decision, reason }),
-						})
-						persisted = r.ok
-					} catch {
-						persisted = false
-					}
+				if (hasPendingBreakpoint && onResolveBreakpoint) {
+					await onResolveBreakpoint(caseId, decision, reason)
+					persisted = true
 				}
 
 				setActionLog((prev) => [
@@ -223,7 +208,9 @@ export function OpenUILiveView({
 						id,
 						ts,
 						status: decision === "reject" ? "warn" : "ok",
-						message: `Settlement Gate: ${decision.toUpperCase()} logged for ${caseId}${persisted ? " (persisted to audit trail)" : " (recorded in live session)"}`,
+						message: hasPendingBreakpoint
+							? `Settlement Gate: ${decision.toUpperCase()} logged for ${caseId}${persisted ? " (persisted to breakpoint audit trail)" : ""}`
+							: `Settlement Gate: ${decision.toUpperCase()} recorded for ${caseId} (no active breakpoint waiting — logged in OpenUI session)`,
 					},
 					...prev.slice(0, 4),
 				])

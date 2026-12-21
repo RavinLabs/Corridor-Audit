@@ -167,6 +167,7 @@ function buildOpenUIProgram(
 	const analyses = cases.map(analyzeCase)
 	const target =
 		analyses.find((a) => a.caseId === selectedCaseId) ??
+		(mode === "fx" ? analyses.find((a) => a.isCrossCurrency) : undefined) ??
 		analyses.find((a) => a.tone === "bad") ??
 		analyses[0]
 
@@ -307,7 +308,7 @@ function buildOpenUIProgram(
 
 	if (mode === "fx" || target.isCrossCurrency) {
 		parts.push(
-			`fx = FxSpreadCard(${q(target.corridor)}, ${q(target.inferredMidRate.toFixed(4))}, ${q(target.appliedRate.toFixed(4))}, ${target.isCrossCurrency ? target.spreadBps : 12}, ${q(fmtMoney(target.isCrossCurrency ? target.fxLossMinor : 0, target.dstCur))}, "Frankfurter / ECB Reference", ${q(target.isCrossCurrency ? `Applied rate deviates by ${target.spreadBps} bps from interbank benchmark, exceeding the 50 bps policy threshold.` : `Same-currency ${target.corridor} settlement — no FX conversion markup applied on this leg.`)})`,
+			`fx = FxSpreadCard(${q(target.corridor)}, ${q(target.inferredMidRate.toFixed(4))}, ${q(target.appliedRate.toFixed(4))}, ${target.isCrossCurrency ? target.spreadBps : 0}, ${q(fmtMoney(target.isCrossCurrency ? target.fxLossMinor : 0, target.dstCur))}, "Frankfurter / ECB Reference", ${q(target.isCrossCurrency ? `Applied rate deviates by ${target.spreadBps} bps from interbank benchmark, exceeding the 50 bps policy threshold.` : `Same-currency ${target.corridor} settlement — no FX conversion markup applied on this leg.`)})`,
 		)
 		children.push("fx")
 	}
