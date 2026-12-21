@@ -130,14 +130,14 @@ export function WorkbenchTerminal({
 			append("error", error instanceof Error ? error.message : "Console request failed.")
 		} finally {
 			setBusy(false)
-			inputRef.current?.focus()
+			inputRef.current?.focus({ preventScroll: true })
 		}
 	}
 
 	return (
 		<section
 			aria-label="Integrated application terminal"
-			className={cn("relative z-10 flex shrink-0 flex-col rounded-xl border border-[#32454d] bg-[#11151b] text-[#c7d3d6] overflow-hidden", !open && "h-12")}
+			className={cn("relative z-10 flex shrink-0 flex-col rounded-xl border border-[#32454d] bg-[#11151b] text-[#c7d3d6] overflow-clip", !open && "h-12")}
 			style={{
 				...(open ? { height: Math.max(180, height), minHeight: 180, maxHeight: "78vh" } : {}),
 				transition: isDragging ? "none" : "height 220ms cubic-bezier(0.4, 0, 0.2, 1), opacity 180ms ease",
@@ -194,7 +194,7 @@ export function WorkbenchTerminal({
 						onClick={() => {
 							if (!open) onClose()
 							onTabChange?.("terminal")
-							setTimeout(() => inputRef.current?.focus(), 0)
+							setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0)
 						}}
 						className={cn(
 							"inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition-colors",
@@ -266,7 +266,7 @@ export function WorkbenchTerminal({
 					{activeTab === "terminal" && (
 						<>
 							<button type="button" aria-label="Show terminal commands" data-tooltip="Show command help" onClick={() => void submit("help")} className="rounded-lg p-1.5 text-[#71858c] hover:bg-[#0d141b]/10 hover:text-white"><CircleHelp className="h-3.5 w-3.5" /></button>
-							<button type="button" aria-label="Clear terminal" data-tooltip="Clear terminal" onClick={() => { setLines([]); inputRef.current?.focus() }} className="rounded-lg p-1.5 text-[#71858c] hover:bg-[#0d141b]/10 hover:text-white"><Trash2 className="h-3.5 w-3.5" /></button>
+							<button type="button" aria-label="Clear terminal" data-tooltip="Clear terminal" onClick={() => { setLines([]); inputRef.current?.focus({ preventScroll: true }) }} className="rounded-lg p-1.5 text-[#71858c] hover:bg-[#0d141b]/10 hover:text-white"><Trash2 className="h-3.5 w-3.5" /></button>
 						</>
 					)}
 					<button type="button" aria-label={open ? "Collapse panel" : "Expand panel"} data-tooltip={open ? "Collapse panel" : "Expand panel"} onClick={onClose} className="rounded-lg p-1.5 text-[#71858c] hover:bg-[#0d141b]/10 hover:text-white transition-transform duration-300">{open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}</button>
@@ -286,7 +286,7 @@ export function WorkbenchTerminal({
 			{open && activeTab === "action-log" && <div className="queue-surface min-h-0 flex-1 overflow-y-auto p-2">{actionLogContent}</div>}
 			{open && activeTab === "terminal" && (
 				<>
-				<div ref={scrollRef} className="queue-surface min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[11px] leading-5" onClick={() => inputRef.current?.focus()}>
+				<div ref={scrollRef} className="queue-surface min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[11px] leading-5" onClick={() => inputRef.current?.focus({ preventScroll: true })}>
 					{lines.map((line) => (
 						<div key={line.id} className={cn("grid grid-cols-[58px_minmax(0,1fr)] gap-2", line.tone === "input" ? "text-emerald-300" : line.tone === "error" ? "text-rose-300" : line.tone === "runtime" ? "text-sky-200" : "text-[#bccacd]")}>
 							<span className={cn("select-none pt-0.5", line.tone === "runtime" ? "text-[#6f9fb5]" : "text-[#82949b]")}>{line.time}</span>
