@@ -31,6 +31,42 @@ interface OpenUILiveViewProps {
 
 type ViewMode = "ui" | "raw" | "source"
 
+const OPENUI_CACHE_KEY = "corridor-openui-live-state-v1"
+
+interface CachedOpenUIState {
+	prompt: string
+	selectedCaseId: string
+	resolvedCaseId: string
+	viewMode: ViewMode
+	openuiResponse: string
+	thinkingText: string
+	showThinking: boolean
+	rawText: string
+	chatLiveStreamed: boolean
+	flaggedCount: number
+	actionLog: Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>
+}
+
+function readCachedState(): CachedOpenUIState | null {
+	if (typeof window === "undefined") return null
+	try {
+		const raw = window.sessionStorage.getItem(OPENUI_CACHE_KEY)
+		if (!raw) return null
+		return JSON.parse(raw) as CachedOpenUIState
+	} catch {
+		return null
+	}
+}
+
+function writeCachedState(state: CachedOpenUIState) {
+	if (typeof window === "undefined") return
+	try {
+		window.sessionStorage.setItem(OPENUI_CACHE_KEY, JSON.stringify(state))
+	} catch {
+		// ignore quota errors
+	}
+}
+
 const QUICK_PROMPTS: Array<{
 	label: string
 	prompt: string
@@ -64,25 +100,59 @@ export function OpenUILiveView({
 	activeCaseId,
 	onResolveBreakpoint,
 }: OpenUILiveViewProps) {
-	const [prompt, setPrompt] = useState(QUICK_PROMPTS[0].prompt)
-	const [selectedCaseId, setSelectedCaseId] = useState<string>(activeCaseId ?? "")
-	const [viewMode, setViewMode] = useState<ViewMode>("ui")
-	const [openuiResponse, setOpenuiResponse] = useState<string>("")
-	const [thinkingText, setThinkingText] = useState<string>("")
-	const [showThinking, setShowThinking] = useState<boolean>(true)
-	const [rawText, setRawText] = useState<string>("")
-	const [chatLiveStreamed, setChatLiveStreamed] = useState<boolean>(false)
+	const initialCacheRef = useRef<CachedOpenUIState | null>(null)
+	if (initialCacheRef.current === null && typeof window !== "undefined") {
+		initialCacheRef.current = readCachedState()
+	}
+	const cached = initialCacheRef.current
+
+	const [prompt, setPrompt] = useState(cached?.prompt ?? QUICK_PROMPTS[0].prompt)
+	const [selectedCaseId, setSelectedCaseId] = useState<string>(cached?.selectedCaseId ?? activeCaseId ?? "")
+	const [viewMode, setViewMode] = useState<ViewMode>(cached?.viewMode ?? "ui")
+	const [openuiResponse, setOpenuiResponse] = useState<string>(cached?.openuiResponse ?? "")
+	const [thinkingText, setThinkingText] = useState<string>(cached?.thinkingText ?? "")
+	const [showThinking, setShowThinking] = useState<boolean>(cached?.showThinking ?? false)
+	const [rawText, setRawText] = useState<string>(cached?.rawText ?? "")
+	const [chatLiveStreamed, setChatLiveStreamed] = useState<boolean>(cached?.chatLiveStreamed ?? false)
 	const thinkingEndRef = useRef<HTMLDivElement | null>(null)
-	const [resolvedCaseId, setResolvedCaseId] = useState<string>("")
+	const [resolvedCaseId, setResolvedCaseId] = useState<string>(cached?.resolvedCaseId ?? "")
 	const [isStreaming, setIsStreaming] = useState(false)
 	const [burning, setBurning] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [actionLog, setActionLog] = useState<
 		Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>
-	>([])
-	const [flaggedCount, setFlaggedCount] = useState(0)
+	>(cached?.actionLog ?? [])
+	const [flaggedCount, setFlaggedCount] = useState(cached?.flaggedCount ?? 0)
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
+
+	useEffect(() => {
+		writeCachedState({
+			prompt,
+			selectedCaseId,
+			resolvedCaseId,
+			viewMode,
+			openuiResponse,
+			thinkingText,
+			showThinking,
+			rawText,
+			chatLiveStreamed,
+			flaggedCount,
+			actionLog,
+		})
+	}, [
+		prompt,
+		selectedCaseId,
+		resolvedCaseId,
+		viewMode,
+		openuiResponse,
+		thinkingText,
+		showThinking,
+		rawText,
+		chatLiveStreamed,
+		flaggedCount,
+		actionLog,
+	])
 
 	useEffect(() => {
 		let cancelled = false
@@ -205,10 +275,14 @@ export function OpenUILiveView({
 		[selectedCaseId],
 	)
 
-	// Auto-stream the first case on mount so judges see live OpenUI assembly immediately
+	// Auto-stream only when no saved session state exists yet
 	useEffect(() => {
 		if (autoStartedRef.current) return
 		autoStartedRef.current = true
+		const existing = readCachedState()
+		if (existing?.openuiResponse?.trim() || existing?.rawText?.trim()) {
+			return () => abortRef.current?.abort()
+		}
 		void runStream(QUICK_PROMPTS[0].prompt, "case", activeCaseId ?? undefined)
 		return () => abortRef.current?.abort()
 	}, [activeCaseId, runStream])
