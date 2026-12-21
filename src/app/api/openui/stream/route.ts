@@ -625,7 +625,7 @@ export async function POST(request: Request) {
 						send({ type: "thinking", text: thought })
 					},
 					request.signal,
-					{ temperature: isFactualCaseRequest ? 0.4 : 0.7, maxTokens: 16384 },
+					{ temperature: isFactualCaseRequest ? 0.4 : 0.7 },
 				)
 				let finalClean = stripMarkdownFences(fullRaw)
 				const firstValidation = finalClean ? validateOpenUIProgram(finalClean) : { errors: [] as ValidationError[], incomplete: false }
@@ -658,7 +658,7 @@ export async function POST(request: Request) {
 							},
 							() => {},
 							request.signal,
-							{ temperature: 0.4, maxTokens: 16384 },
+							{ temperature: 0.4 },
 						)
 					} catch {
 						repaired = ""
