@@ -137,9 +137,9 @@ export function WorkbenchTerminal({
 	return (
 		<section
 			aria-label="Integrated application terminal"
-			className={cn("relative flex shrink-0 flex-col rounded-xl border border-[#32454d] bg-[#11151b] text-[#c7d3d6] overflow-hidden", !open && "h-12")}
+			className={cn("relative z-10 flex shrink-0 flex-col rounded-xl border border-[#32454d] bg-[#11151b] text-[#c7d3d6] overflow-hidden", !open && "h-12")}
 			style={{
-				...(open ? { height } : {}),
+				...(open ? { height: Math.max(180, height), minHeight: 180, maxHeight: "78vh" } : {}),
 				transition: isDragging ? "none" : "height 220ms cubic-bezier(0.4, 0, 0.2, 1), opacity 180ms ease",
 			}}
 		>
@@ -165,7 +165,7 @@ export function WorkbenchTerminal({
 						onHeightChange(pendingHeight)
 					}
 					const move = (moveEvent: PointerEvent) => {
-						pendingHeight = Math.max(120, Math.min(maxH, Math.round(startHeight + startY - moveEvent.clientY)))
+						pendingHeight = Math.max(180, Math.min(maxH, Math.round(startHeight + startY - moveEvent.clientY)))
 						if (!rafId) rafId = window.requestAnimationFrame(flush)
 					}
 					const stop = () => {
@@ -187,7 +187,7 @@ export function WorkbenchTerminal({
 			>
 				<span className="h-1 w-16 rounded-full bg-[#55757a] transition-colors group-hover:bg-emerald-400" />
 			</div>
-			<header className="sticky top-0 z-10 flex h-9 shrink-0 items-center justify-between border-b border-[#1c2a33] bg-[#11151b] px-3">
+			<header className="relative z-10 flex h-9 shrink-0 items-center justify-between border-b border-[#1c2a33] bg-[#11151b] px-3">
 				<div className="flex h-full items-center gap-2 text-[11px] font-semibold uppercase tracking-wide">
 					<button
 						type="button"
