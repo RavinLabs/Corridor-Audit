@@ -29,9 +29,12 @@ interface OpenUILiveViewProps {
 	) => Promise<void> | void
 	onOpenInspector?: (caseId: string, tab?: "ledger" | "technical" | "letter" | "preview" | "trace") => void
 	onOpenVault?: () => void
+	actionLog: Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>
+	setActionLog: React.Dispatch<React.SetStateAction<Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>>>
+	terminalEvents: Array<{ id: string; timestamp: string; kind: string; text: string; agentName?: string; toolName?: string; caseId: string }>
 }
 
-type ViewMode = "ui" | "raw" | "source"
+type ViewMode = "ui" | "raw" | "source" | "log"
 
 const OPENUI_CACHE_KEY = "corridor-openui-live-state-v1"
 
@@ -64,6 +67,7 @@ function writeCachedState(state: CachedOpenUIState) {
 	if (typeof window === "undefined") return
 	try {
 		window.sessionStorage.setItem(OPENUI_CACHE_KEY, JSON.stringify(state))
+		window.dispatchEvent(new CustomEvent("corridor-openui-state", { detail: state }))
 	} catch {
 		// ignore quota errors
 	}
@@ -103,10 +107,13 @@ export function OpenUILiveView({
 	onResolveBreakpoint,
 	onOpenInspector,
 	onOpenVault,
+	actionLog: externalActionLog,
+	setActionLog: setExternalActionLog,
+	terminalEvents,
 }: OpenUILiveViewProps) {
 	const hydratedRef = useRef(false)
 
-	const [prompt, setPrompt] = useState(QUICK_PROMPTS[0].prompt)
+	const [prompt, setPrompt] = useState("")
 	const [selectedCaseId, setSelectedCaseId] = useState<string>(activeCaseId ?? "")
 	const [viewMode, setViewMode] = useState<ViewMode>("ui")
 	const [openuiResponse, setOpenuiResponse] = useState<string>("")
@@ -119,9 +126,8 @@ export function OpenUILiveView({
 	const [isStreaming, setIsStreaming] = useState(false)
 	const [burning, setBurning] = useState(false)
 	const [error, setError] = useState<string | null>(null)
-	const [actionLog, setActionLog] = useState<
-		Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>
-	>([])
+	const actionLog = externalActionLog
+	const setActionLog = setExternalActionLog
 	const [flaggedCount, setFlaggedCount] = useState(0)
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
@@ -129,7 +135,7 @@ export function OpenUILiveView({
 	useEffect(() => {
 		const saved = readCachedState()
 		if (saved) {
-			if (saved.prompt) setPrompt(saved.prompt)
+			if (saved.prompt && saved.prompt !== QUICK_PROMPTS[0].prompt) setPrompt(saved.prompt)
 			setSelectedCaseId(saved.selectedCaseId ?? "")
 			setResolvedCaseId(saved.resolvedCaseId ?? "")
 			setViewMode(saved.viewMode ?? "ui")
@@ -217,6 +223,12 @@ export function OpenUILiveView({
 						mode,
 						outputMode,
 						caseId: overrideCaseId !== undefined ? (overrideCaseId || undefined) : (selectedCaseId || undefined),
+						appContext: {
+							openuiActionLog: actionLog,
+							terminalEvents: terminalEvents.slice(-100),
+							queueCaseIds: caseOrder,
+							selectedCaseAgentStreams: casesMap[overrideCaseId !== undefined ? overrideCaseId : selectedCaseId]?.agents ?? null,
+						},
 					}),
 					signal: controller.signal,
 				})
@@ -295,7 +307,6 @@ export function OpenUILiveView({
 		if (existing?.openuiResponse?.trim() || existing?.rawText?.trim()) {
 			return () => abortRef.current?.abort()
 		}
-		void runStream(QUICK_PROMPTS[0].prompt, "case", activeCaseId ?? undefined)
 		return () => abortRef.current?.abort()
 	}, [activeCaseId, runStream])
 
@@ -544,12 +555,12 @@ export function OpenUILiveView({
 						type="text"
 						value={prompt}
 						onChange={(e) => setPrompt(e.target.value)}
-						placeholder="Ask CorridorAudit anything, e.g. 'Break down hidden FX fees'..."
+								placeholder="Ask anything about the selected case or loaded cases..."
 						className="h-9 min-w-[220px] flex-1 rounded-lg border border-[#243642] bg-[#080d12] px-3 text-xs text-white placeholder:text-[#667c85] focus:border-[#75e4c7] focus:outline-none"
 					/>
 					<button
 						type="submit"
-						disabled={isStreaming}
+						disabled={isStreaming || !prompt.trim()}
 						className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
 					>
 						{isStreaming ? (
@@ -647,6 +658,49 @@ export function OpenUILiveView({
 						)}
 						<Renderer
 							library={corridorOpenUILibrary}
+							toolProvider={{
+								get_selected_case: async (args) => {
+									const response = await fetch("/api/history", { cache: "no-store" })
+									if (!response.ok) throw new Error(`Could not load cases (${response.status}).`)
+									const history = await response.json() as { cases?: Array<Record<string, unknown> & { caseId?: string }> }
+									const caseId = String(args.caseId ?? selectedCaseId ?? activeCaseId ?? "")
+									return history.cases?.find((item) => item.caseId === caseId) ?? null
+								},
+								list_cases: async () => {
+									const response = await fetch("/api/history", { cache: "no-store" })
+									if (!response.ok) throw new Error(`Could not load cases (${response.status}).`)
+									const history = await response.json() as { cases?: unknown[]; queueStats?: unknown }
+									return { cases: history.cases ?? [], queue: history.queueStats ?? null }
+								},
+								get_case_trace: async (args) => {
+									const response = await fetch("/api/history", { cache: "no-store" })
+									if (!response.ok) throw new Error(`Could not load trace (${response.status}).`)
+									const history = await response.json() as { cases?: Array<Record<string, unknown> & { caseId?: string }> }
+									const caseId = String(args.caseId ?? selectedCaseId ?? activeCaseId ?? "")
+									const selected = history.cases?.find((item) => item.caseId === caseId)
+									return selected?.trajectory ?? []
+								},
+								flag_fee: async (args) => {
+									const response = await fetch("/api/openui/fee-flags", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) })
+									const result = await response.json().catch(() => null)
+									if (!response.ok) throw new Error(result?.error || `Could not save fee flag (${response.status}).`)
+									return result
+								},
+								resolve_breakpoint: async (args) => {
+									const caseId = String(args.caseId ?? "")
+									const response = await fetch(`/api/breakpoints/${encodeURIComponent(caseId)}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approvalId: args.approvalId, decision: args.decision, reason: args.reason }) })
+									const result = await response.json().catch(() => null)
+									if (!response.ok) throw new Error(result?.error || `Could not save settlement decision (${response.status}).`)
+									return result
+								},
+							}}
+							onError={(errors) => {
+								if (errors.length === 0) {
+									setError(null)
+									return
+								}
+								console.warn("[OpenUI validation warning]", errors)
+							}}
 							response={openuiResponse || null}
 							isStreaming={isStreaming}
 							onAction={(evt) => {
@@ -718,37 +772,29 @@ export function OpenUILiveView({
 						</pre>
 					</div>
 				)}
-			</div>
 
-			{/* Action Log */}
-			{actionLog.length > 0 && (
-				<div className="rounded-xl border border-[#1c2a33] bg-[#080d12] p-3.5">
-					<div className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7c929a]">
-						Live OpenUI Action Log
-					</div>
-					<div className="space-y-1.5">
-						{actionLog.map((entry) => (
-							<div
-								key={entry.id}
-								className="flex items-center gap-2 text-xs text-[#c7d3d6]"
-							>
-								<CheckCircle2
-									className={cn(
-										"h-3.5 w-3.5 shrink-0",
-										entry.status === "ok"
-											? "text-[#75e4c7]"
-											: entry.status === "warn"
-												? "text-[#f0c77f]"
-												: "text-[#80969e]",
-									)}
-								/>
-								<span className="font-mono text-[10px] text-[#6d838b]">{entry.ts}</span>
-								<span>{entry.message}</span>
+				{viewMode === "log" && (
+					<div className="rounded-2xl border border-[#1c2a33] bg-[#080d12] p-4">
+						<div className="mb-3 flex items-center justify-between border-b border-[#1c2a33] pb-2">
+							<h2 className="text-xs font-bold uppercase tracking-[0.14em] text-[#9cb0b7]">Live OpenUI Action Log</h2>
+							<span className="text-[10px] text-[#7c929a]">Latest {actionLog.length} actions</span>
+						</div>
+						{actionLog.length === 0 ? (
+							<p className="text-xs text-[#80969e]">No OpenUI actions yet. Flag a fee or make a settlement decision to see it here.</p>
+						) : (
+							<div className="space-y-2">
+								{actionLog.map((entry) => (
+									<div key={entry.id} className="flex items-start gap-2 rounded-lg border border-[#152028] bg-[#0b1218] px-3 py-2 text-xs text-[#c7d3d6]">
+										<CheckCircle2 className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", entry.status === "ok" ? "text-[#75e4c7]" : entry.status === "warn" ? "text-[#f0c77f]" : "text-[#80969e]")} />
+										<span className="font-mono text-[10px] text-[#6d838b]">{entry.ts}</span>
+										<span>{entry.message}</span>
+									</div>
+								))}
 							</div>
-						))}
+						)}
 					</div>
-				</div>
-			)}
+				)}
+			</div>
 		</div>
 	)
 }
