@@ -378,7 +378,6 @@ Rules:
 - For same-currency pairs (e.g., EUR -> EUR), spreadBps MUST be 0.
 - Choose a layout that fits the exact user question instead of repeating one fixed order (for example: lead with AuditGrid(2), CorridorBarChart, FxSpreadCard, FeeAuditTable, or VerdictBanner depending on what matters most for the question).
 - You do NOT need to include every component on every answer. Only include the components that directly answer the user's question.
-- Keep internal reasoning brief and concise, then immediately emit the OpenUI Lang program.
 - Every string must be valid double-quoted JSON string syntax. Every statement goes on its own line.`
 
 const TYPICAL_CHAT_SYSTEM_PROMPT = `You are a helpful cross-border payment reconciliation assistant.
@@ -393,10 +392,6 @@ async function streamFromLiveLLM(
 	onThinking: (text: string) => void,
 	signal: AbortSignal,
 ): Promise<string> {
-	const timeoutController = new AbortController()
-	const timer = setTimeout(() => timeoutController.abort(), 45_000)
-	const combinedSignal = AbortSignal.any([signal, timeoutController.signal])
-
 	const messages = [
 		{ role: "system", content: systemPrompt },
 		{ role: "user", content: userContent },
@@ -409,134 +404,23 @@ async function streamFromLiveLLM(
 		onDelta(rawChunk)
 	}
 
-	try {
-		if (config.provider === "gemini") {
-			if (!config.apiKey) throw new Error("Missing Gemini API key")
-			const base = (config.baseURL || PROVIDER_DEFAULTS.gemini.baseURL || "").replace(/\/+$/, "")
-			const url = `${base}/models/${encodeURIComponent(config.modelName)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(config.apiKey)}`
-			const res = await fetch(url, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					systemInstruction: { parts: [{ text: systemPrompt }] },
-					contents: [{ role: "user", parts: [{ text: messages[1].content }] }],
-					generationConfig: { temperature: 0.4, maxOutputTokens: 4000 },
-				}),
-				signal: combinedSignal,
-			})
-			if (!res.ok || !res.body) {
-				throw new Error(`Gemini HTTP ${res.status}`)
-			}
-			const reader = res.body.getReader()
-			const decoder = new TextDecoder()
-			let buf = ""
-			while (true) {
-				const { value, done } = await reader.read()
-				if (done) break
-				buf += decoder.decode(value, { stream: true })
-				const lines = buf.split("\n")
-				buf = lines.pop() ?? ""
-				for (const line of lines) {
-					if (!line.startsWith("data:")) continue
-					const data = line.slice(5).trim()
-					if (!data || data === "[DONE]") continue
-					try {
-						const parsed = JSON.parse(data) as {
-							candidates?: Array<{
-								content?: { parts?: Array<{ text?: string; thought?: boolean }> }
-							}>
-						}
-						const parts = parsed.candidates?.[0]?.content?.parts ?? []
-						for (const part of parts) {
-							if (!part?.text) continue
-							if (part.thought) onThinking(part.text)
-							else pushClean(part.text)
-						}
-					} catch {
-						// ignore partial SSE JSON
-					}
-				}
-			}
-			return fullText
-		}
-
-		if (config.provider === "anthropic") {
-			if (!config.apiKey) throw new Error("Missing Anthropic API key")
-			const base = (config.baseURL || PROVIDER_DEFAULTS.anthropic.baseURL || "").replace(/\/+$/, "")
-			const res = await fetch(`${base}/messages`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"x-api-key": config.apiKey,
-					"anthropic-version": "2023-06-01",
-				},
-				body: JSON.stringify({
-					model: config.modelName,
-					max_tokens: 4000,
-					temperature: 0.4,
-					stream: true,
-					system: systemPrompt,
-					messages: [{ role: "user", content: messages[1].content }],
-				}),
-				signal: combinedSignal,
-			})
-			if (!res.ok || !res.body) {
-				throw new Error(`Anthropic HTTP ${res.status}`)
-			}
-			const reader = res.body.getReader()
-			const decoder = new TextDecoder()
-			let buf = ""
-			while (true) {
-				const { value, done } = await reader.read()
-				if (done) break
-				buf += decoder.decode(value, { stream: true })
-				const lines = buf.split("\n")
-				buf = lines.pop() ?? ""
-				for (const line of lines) {
-					if (!line.startsWith("data:")) continue
-					const data = line.slice(5).trim()
-					if (!data || data === "[DONE]") continue
-					try {
-						const parsed = JSON.parse(data) as {
-							type?: string
-							delta?: { type?: string; text?: string; thinking?: string }
-						}
-						if (parsed.type === "content_block_delta") {
-							if (parsed.delta?.thinking) onThinking(parsed.delta.thinking)
-							else if (parsed.delta?.text) pushClean(parsed.delta.text)
-						}
-					} catch {
-						// ignore partial SSE JSON
-					}
-				}
-			}
-			return fullText
-		}
-
-		// OpenAI-compatible SSE (openai, nvidia, groq, openrouter, ollama)
-		if (config.provider !== "ollama" && !config.apiKey) {
-			throw new Error(`Missing ${config.provider} API key`)
-		}
-		const base = (config.baseURL || PROVIDER_DEFAULTS[config.provider].baseURL || "").replace(/\/+$/, "")
-		const headers: Record<string, string> = { "Content-Type": "application/json" }
-		if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`
-
-		const res = await fetch(`${base}/chat/completions`, {
+	if (config.provider === "gemini") {
+		if (!config.apiKey) throw new Error("Missing Gemini API key")
+		const base = (config.baseURL || PROVIDER_DEFAULTS.gemini.baseURL || "").replace(/\/+$/, "")
+		const url = `${base}/models/${encodeURIComponent(config.modelName)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(config.apiKey)}`
+		const res = await fetch(url, {
 			method: "POST",
-			headers,
+			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
-				model: config.modelName,
-				messages,
-				temperature: 0.4,
-				max_tokens: 4000,
-				stream: true,
+				systemInstruction: { parts: [{ text: systemPrompt }] },
+				contents: [{ role: "user", parts: [{ text: messages[1].content }] }],
+				generationConfig: { temperature: 0.4 },
 			}),
-			signal: combinedSignal,
+			signal,
 		})
 		if (!res.ok || !res.body) {
-			throw new Error(`${config.provider} HTTP ${res.status}`)
+			throw new Error(`Gemini HTTP ${res.status}`)
 		}
-
 		const reader = res.body.getReader()
 		const decoder = new TextDecoder()
 		let buf = ""
@@ -552,27 +436,133 @@ async function streamFromLiveLLM(
 				if (!data || data === "[DONE]") continue
 				try {
 					const parsed = JSON.parse(data) as {
-						choices?: Array<{
-							delta?: {
-								content?: string
-								reasoning_content?: string
-								reasoning?: string
-							}
+						candidates?: Array<{
+							content?: { parts?: Array<{ text?: string; thought?: boolean }> }
 						}>
 					}
-					const d = parsed.choices?.[0]?.delta
-					const thought = d?.reasoning_content || d?.reasoning || ""
-					if (thought) onThinking(thought)
-					if (d?.content) pushClean(d.content)
+					const parts = parsed.candidates?.[0]?.content?.parts ?? []
+					for (const part of parts) {
+						if (!part?.text) continue
+						if (part.thought) onThinking(part.text)
+						else pushClean(part.text)
+					}
 				} catch {
 					// ignore partial SSE JSON
 				}
 			}
 		}
 		return fullText
-	} finally {
-		clearTimeout(timer)
 	}
+
+	if (config.provider === "anthropic") {
+		if (!config.apiKey) throw new Error("Missing Anthropic API key")
+		const base = (config.baseURL || PROVIDER_DEFAULTS.anthropic.baseURL || "").replace(/\/+$/, "")
+		const res = await fetch(`${base}/messages`, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"x-api-key": config.apiKey,
+				"anthropic-version": "2023-06-01",
+			},
+			body: JSON.stringify({
+				model: config.modelName,
+				max_tokens: 16000,
+				temperature: 0.4,
+				stream: true,
+				system: systemPrompt,
+				messages: [{ role: "user", content: messages[1].content }],
+			}),
+			signal,
+		})
+		if (!res.ok || !res.body) {
+			throw new Error(`Anthropic HTTP ${res.status}`)
+		}
+		const reader = res.body.getReader()
+		const decoder = new TextDecoder()
+		let buf = ""
+		while (true) {
+			const { value, done } = await reader.read()
+			if (done) break
+			buf += decoder.decode(value, { stream: true })
+			const lines = buf.split("\n")
+			buf = lines.pop() ?? ""
+			for (const line of lines) {
+				if (!line.startsWith("data:")) continue
+				const data = line.slice(5).trim()
+				if (!data || data === "[DONE]") continue
+				try {
+					const parsed = JSON.parse(data) as {
+						type?: string
+						delta?: { type?: string; text?: string; thinking?: string }
+					}
+					if (parsed.type === "content_block_delta") {
+						if (parsed.delta?.thinking) onThinking(parsed.delta.thinking)
+						else if (parsed.delta?.text) pushClean(parsed.delta.text)
+					}
+				} catch {
+					// ignore partial SSE JSON
+				}
+			}
+		}
+		return fullText
+	}
+
+	// OpenAI-compatible SSE (openai, nvidia, groq, openrouter, ollama)
+	if (config.provider !== "ollama" && !config.apiKey) {
+		throw new Error(`Missing ${config.provider} API key`)
+	}
+	const base = (config.baseURL || PROVIDER_DEFAULTS[config.provider].baseURL || "").replace(/\/+$/, "")
+	const headers: Record<string, string> = { "Content-Type": "application/json" }
+	if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`
+
+	const res = await fetch(`${base}/chat/completions`, {
+		method: "POST",
+		headers,
+		body: JSON.stringify({
+			model: config.modelName,
+			messages,
+			temperature: 0.4,
+			stream: true,
+		}),
+		signal,
+	})
+	if (!res.ok || !res.body) {
+		throw new Error(`${config.provider} HTTP ${res.status}`)
+	}
+
+	const reader = res.body.getReader()
+	const decoder = new TextDecoder()
+	let buf = ""
+	while (true) {
+		const { value, done } = await reader.read()
+		if (done) break
+		buf += decoder.decode(value, { stream: true })
+		const lines = buf.split("\n")
+		buf = lines.pop() ?? ""
+		for (const line of lines) {
+			if (!line.startsWith("data:")) continue
+			const data = line.slice(5).trim()
+			if (!data || data === "[DONE]") continue
+			try {
+				const parsed = JSON.parse(data) as {
+					choices?: Array<{
+						delta?: {
+							content?: string
+							reasoning_content?: string
+							reasoning?: string
+						}
+					}>
+				}
+				const d = parsed.choices?.[0]?.delta
+				const thought = d?.reasoning_content || d?.reasoning || ""
+				if (thought) onThinking(thought)
+				if (d?.content) pushClean(d.content)
+			} catch {
+				// ignore partial SSE JSON
+			}
+		}
+	}
+	return fullText
 }
 
 function stripMarkdownFences(raw: string): string {
