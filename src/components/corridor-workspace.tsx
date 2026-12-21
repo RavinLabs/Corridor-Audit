@@ -8,6 +8,7 @@ import {
 	Database,
 	Download,
 	FileUp,
+	Flag,
 	LogOut,
 	Moon,
 	PanelLeftClose,
@@ -74,7 +75,7 @@ import {
 	workspacePath,
 } from "./workspace-routes"
 
-type RightTab = "cases" | "artifacts" | "ledger"
+type RightTab = "cases" | "artifacts" | "ledger" | "flags"
 type ModalTab = "ledger" | "technical" | "letter" | "preview" | "trace"
 type ColorTheme = "dark" | "light"
 
@@ -137,6 +138,27 @@ export function CorridorWorkspace({
 	const themeToggleRef = useRef<HTMLButtonElement>(null)
 	const [view, setView] = useState<WorkspaceView>(initialView ?? routeLocation?.view ?? "stream")
 	const [rightTab, setRightTab] = useState<RightTab>("cases")
+	const [flaggedFees, setFlaggedFees] = useState<Array<{ caseId: string; item: string; charged?: string; expected?: string }>>([])
+	const refreshFlaggedFees = useCallback(async () => {
+		try {
+			const res = await fetch("/api/openui/fee-flags", { cache: "no-store" })
+			if (!res.ok) return
+			const json = (await res.json()) as { flags?: Array<{ caseId: string; item: string; charged?: string; expected?: string }> }
+			setFlaggedFees(Array.isArray(json.flags) ? json.flags : [])
+		} catch {
+			// ignore transient fetch errors
+		}
+	}, [])
+	useEffect(() => {
+		void refreshFlaggedFees()
+		const onSync = () => void refreshFlaggedFees()
+		window.addEventListener("corridor-openui-state", onSync)
+		window.addEventListener("corridor-fee-flags-changed", onSync)
+		return () => {
+			window.removeEventListener("corridor-openui-state", onSync)
+			window.removeEventListener("corridor-fee-flags-changed", onSync)
+		}
+	}, [refreshFlaggedFees])
 	const [casesMap, setCasesMap] = useState<Record<string, CaseStreamEntry>>({})
 	const [caseOrder, setCaseOrder] = useState<string[]>([])
 	const [activeCaseId, setActiveCaseId] = useState<string | null>(null)
@@ -307,9 +329,11 @@ export function CorridorWorkspace({
 		}
 	}, [navigateToView])
 
-	const refreshHistory = useCallback(async () => {
+	const refreshHistory = useCallback(async (selectedCaseId?: string | null) => {
 		try {
-			const res = await fetch("/api/history", { cache: "no-store" })
+			const query = new URLSearchParams({ light: "1" })
+			if (selectedCaseId) query.set("trajectoryCaseId", selectedCaseId)
+			const res = await fetch(`/api/history?${query}`, { cache: "no-store" })
 			if (!res.ok) return
 			const data = (await res.json()) as {
 				verdicts: AuditVerdict[]
@@ -321,6 +345,8 @@ export function CorridorWorkspace({
 					title: string
 					channelLabel?: string
 					corridor: string
+					invoiced?: NonNullable<SettlementCase["invoice"]>["expectedAmount"] | null
+					settled?: SettlementCase["wire"]["settledAmount"]
 					rawCase?: SettlementCase
 					terms?: TermsAssessment | null
 					fx?: FxAssessment | null
@@ -328,7 +354,7 @@ export function CorridorWorkspace({
 					anomaly?: AnomalyAssessment | null
 					verdict: AuditVerdict | null
 					pauseCheckpoint?: CasePauseCheckpoint | null
-					trajectory: TrajectoryEvent[]
+					trajectory: TrajectoryEvent[] | null
 				}>
 			}
 			setVerdicts(data.verdicts || [])
@@ -339,7 +365,8 @@ export function CorridorWorkspace({
 				const next = { ...prev }
 				for (const item of data.cases || []) {
 					const existing = next[item.caseId] || createEmptyCase(item.caseId)
-					const agents: Record<string, AgentRunState> = {}
+					const hasTrajectory = Array.isArray(item.trajectory)
+					const agents: Record<string, AgentRunState> = hasTrajectory ? {} : { ...existing.agents }
 					let startedAt = existing.startedAt
 					let expectedRoles = existing.expectedRoles
 					let phase = existing.phase
@@ -453,16 +480,16 @@ export function CorridorWorkspace({
 						title: item.title,
 						corridor: item.corridor,
 						channelLabel: item.channelLabel ?? item.rawCase?.channelLabel,
-						phase,
-						startedAt,
-						expectedRoles,
+						phase: hasTrajectory ? phase : existing.phase,
+						startedAt: hasTrajectory ? startedAt : existing.startedAt,
+						expectedRoles: hasTrajectory ? expectedRoles : existing.expectedRoles,
 						verdict: item.verdict,
 						pauseCheckpoint: item.verdict ? null : pauseCheckpoint,
 						technical: item,
-						agents,
-						events: mergeTrajectoryEvents(existing.events, item.trajectory || []),
-						invoiced: item.rawCase?.invoice?.expectedAmount ?? existing.invoiced,
-						settled: item.rawCase?.wire?.settledAmount ?? existing.settled,
+						agents: hasTrajectory ? agents : existing.agents,
+						events: hasTrajectory ? mergeTrajectoryEvents(existing.events, item.trajectory || []) : existing.events,
+						invoiced: item.invoiced ?? item.rawCase?.invoice?.expectedAmount ?? existing.invoiced,
+						settled: item.settled ?? item.rawCase?.wire?.settledAmount ?? existing.settled,
 						terms: item.terms === undefined ? existing.terms ?? null : item.terms,
 						fx: item.fx === undefined ? existing.fx ?? null : item.fx,
 						wire: item.wire === undefined ? existing.wire ?? null : item.wire,
@@ -491,6 +518,16 @@ export function CorridorWorkspace({
 			// ignore transient network glitches
 		}
 	}, [])
+
+	useEffect(() => {
+		if (activeCaseId) void refreshHistory(activeCaseId)
+	}, [activeCaseId, refreshHistory])
+
+	useEffect(() => {
+		if (selectedTraceCaseId && selectedTraceCaseId !== activeCaseId) {
+			void refreshHistory(selectedTraceCaseId)
+		}
+	}, [activeCaseId, refreshHistory, selectedTraceCaseId])
 
 	const handleRunCase = useCallback(
 		async (caseId: string) => {
@@ -1374,6 +1411,12 @@ export function CorridorWorkspace({
 								setModalCaseId(caseId)
 							}}
 							onOpenVault={() => navigateToView("vault")}
+							onOpenFlaggedPanel={() => {
+								void refreshFlaggedFees()
+								setRightTab("flags")
+								setRightCollapsed(false)
+								setRightDrawerOpen(true)
+							}}
 						/>
 					)}
 
@@ -1530,15 +1573,17 @@ export function CorridorWorkspace({
 							<button type="button" onClick={() => setRightCollapsed(false)} data-tooltip="Expand inspection panel (Ctrl+Alt+B)" aria-label="Expand inspection panel" className="mb-2 rounded p-2 text-[#81949a] hover:bg-[#101820]"><PanelRightOpen className="h-4 w-4" /></button>
 							{[
 								{ id: "cases" as const, label: "Cases", icon: Activity },
+								{ id: "flags" as const, label: `Flagged (${flaggedFees.length})`, icon: Flag },
 								{ id: "artifacts" as const, label: "Artifacts", icon: Download },
 								{ id: "ledger" as const, label: "Ledger", icon: BarChart3 },
 							].map((tab) => <button key={tab.id} type="button" data-tooltip={tab.label} aria-label={tab.label} onClick={() => { setRightTab(tab.id); setRightCollapsed(false) }} className={cn("rounded p-2", rightTab === tab.id ? "bg-[#101820] text-[#e3edef]" : "text-[#81949a] hover:bg-[#080d12]")}><tab.icon className="h-4 w-4" /></button>)}
 						</div>
 					) : <>
 					<div className="m-2 flex items-center gap-1">
-					<div className="grid min-w-0 flex-1 grid-cols-3 gap-1 rounded-md border border-[#1c2a33] bg-[#101820] p-1">
+					<div className="grid min-w-0 flex-1 grid-cols-4 gap-1 rounded-md border border-[#1c2a33] bg-[#101820] p-1">
 						{[
-								{ id: "cases" as const, label: `Cases ${verdicts.length}` },
+							{ id: "cases" as const, label: `Cases ${verdicts.length}` },
+							{ id: "flags" as const, label: `Flags ${flaggedFees.length}` },
 							{ id: "artifacts" as const, label: "Artifacts" },
 							{ id: "ledger" as const, label: "Ledger" },
 						].map((tab) => (
@@ -1688,6 +1733,75 @@ export function CorridorWorkspace({
 										</div>
 									</Card>
 								))
+							))}
+
+						{rightTab === "flags" &&
+							(flaggedFees.length === 0 ? (
+								<div className="px-1 py-3 text-xs text-[#81949a]">
+									No fees flagged for dispute yet. Click Flag on any fee row in OpenUI Live to track it here.
+								</div>
+							) : (
+								<div className="space-y-2">
+									{flaggedFees.map((flag, idx) => (
+										<div key={`${flag.caseId}-${flag.item}-${idx}`} className="rounded-xl border border-red-500/30 bg-[#1a0d10] p-3 text-xs">
+											<div className="flex items-start justify-between gap-2">
+												<div className="min-w-0">
+													<div className="font-mono text-[10.5px] font-semibold text-red-300">{flag.caseId}</div>
+													<div className="mt-0.5 font-semibold text-[#e3edef]">{flag.item}</div>
+												</div>
+												<Flag className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-300" />
+											</div>
+											<div className="mt-2 grid grid-cols-2 gap-2 rounded-lg border border-[#243642] bg-[#080d12] px-2.5 py-1.5 text-[11px]">
+												<div>
+													<div className="text-[9.5px] uppercase tracking-wider text-[#7c929a]">Expected</div>
+													<div className="font-mono font-semibold text-[#c7d3d6]">{flag.expected || "0.00"}</div>
+												</div>
+												<div>
+													<div className="text-[9.5px] uppercase tracking-wider text-[#7c929a]">Charged</div>
+													<div className="font-mono font-semibold text-red-300">{flag.charged || "N/A"}</div>
+												</div>
+											</div>
+											<div className="mt-2.5 flex items-center gap-2">
+												<button
+													type="button"
+													onClick={() => {
+														setModalTab("ledger")
+														setModalCaseId(flag.caseId)
+													}}
+													className="rounded-lg border border-[#2a3f4c] bg-[#101820] px-2.5 py-1 text-[11px] font-semibold text-[#c7d3d6] transition-colors hover:border-[#75e4c7]/60 hover:text-white"
+												>
+													Open case
+												</button>
+												<button
+													type="button"
+													onClick={async () => {
+														try {
+															const r = await fetch("/api/openui/fee-flags", {
+																method: "POST",
+																headers: { "Content-Type": "application/json" },
+																body: JSON.stringify({
+																	caseId: flag.caseId,
+																	item: flag.item,
+																	flagged: false,
+																	charged: flag.charged ?? "",
+																	expected: flag.expected ?? "",
+																}),
+															})
+															if (r.ok) {
+																window.dispatchEvent(new Event("corridor-fee-flags-changed"))
+															}
+														} catch {
+															// ignore
+														}
+													}}
+													className="rounded-lg border border-red-500/40 bg-red-950/60 px-2.5 py-1 text-[11px] font-semibold text-red-200 transition-colors hover:bg-red-900/60"
+												>
+													Unflag
+												</button>
+											</div>
+										</div>
+									))}
+								</div>
 							))}
 
 						{rightTab === "ledger" &&

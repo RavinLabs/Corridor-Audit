@@ -29,6 +29,7 @@ interface OpenUILiveViewProps {
 	) => Promise<void> | void
 	onOpenInspector?: (caseId: string, tab?: "ledger" | "technical" | "letter" | "preview" | "trace") => void
 	onOpenVault?: () => void
+	onOpenFlaggedPanel?: () => void
 	actionLog: Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>
 	setActionLog: React.Dispatch<React.SetStateAction<Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>>>
 	terminalEvents: Array<{ id: string; timestamp: string; kind: string; text: string; agentName?: string; toolName?: string; caseId: string }>
@@ -107,6 +108,7 @@ export function OpenUILiveView({
 	onResolveBreakpoint,
 	onOpenInspector,
 	onOpenVault,
+	onOpenFlaggedPanel,
 	actionLog: externalActionLog,
 	setActionLog: setExternalActionLog,
 	terminalEvents,
@@ -181,12 +183,19 @@ export function OpenUILiveView({
 
 	useEffect(() => {
 		let cancelled = false
-		void fetch("/api/openui/fee-flags", { cache: "no-store" }).then(async (response) => {
-			if (!response.ok) return
-			const payload = await response.json() as { flags?: unknown[] }
-			if (!cancelled) setFlaggedCount(payload.flags?.length ?? 0)
-		}).catch(() => undefined)
-		return () => { cancelled = true }
+		const loadFlags = () => {
+			void fetch("/api/openui/fee-flags", { cache: "no-store" }).then(async (response) => {
+				if (!response.ok) return
+				const payload = await response.json() as { flags?: unknown[] }
+				if (!cancelled) setFlaggedCount(payload.flags?.length ?? 0)
+			}).catch(() => undefined)
+		}
+		loadFlags()
+		window.addEventListener("corridor-fee-flags-changed", loadFlags)
+		return () => {
+			cancelled = true
+			window.removeEventListener("corridor-fee-flags-changed", loadFlags)
+		}
 	}, [])
 
 	const runStream = useCallback(
@@ -379,6 +388,7 @@ export function OpenUILiveView({
 					return
 				}
 				setFlaggedCount((c) => Math.max(0, c + (isFlagged ? 1 : -1)))
+				window.dispatchEvent(new Event("corridor-fee-flags-changed"))
 				setActionLog((prev) => [
 					{
 						id,
@@ -596,9 +606,14 @@ export function OpenUILiveView({
 						))}
 					</div>
 					{flaggedCount > 0 && (
-						<span className="rounded-lg border border-red-500/40 bg-red-950/60 px-2.5 py-0.5 text-[11px] font-bold text-red-200">
+						<button
+							type="button"
+							onClick={() => onOpenFlaggedPanel?.()}
+							title="Open flagged fee disputes in the right-side panel"
+							className="cursor-pointer rounded-lg border border-red-500/40 bg-red-950/60 px-2.5 py-0.5 text-[11px] font-bold text-red-200 transition-colors hover:bg-red-900/60"
+						>
 							{flaggedCount} fee{flaggedCount === 1 ? "" : "s"} flagged for dispute
-						</span>
+						</button>
 					)}
 				</div>
 			</div>
