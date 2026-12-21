@@ -687,6 +687,30 @@ export function OpenUILiveView({
 									const history = await response.json() as { cases?: unknown[]; queueStats?: unknown }
 									return { cases: history.cases ?? [], queue: history.queueStats ?? null }
 								},
+								query_cases: async (args) => {
+									const response = await fetch("/api/history", { cache: "no-store" })
+									if (!response.ok) throw new Error(`Could not load cases (${response.status}).`)
+									const history = await response.json() as { cases?: Array<Record<string, unknown> & { caseId?: string }> }
+									const text = String(args.text ?? args.corridor ?? "").toLowerCase()
+									const currency = String(args.currency ?? "").toUpperCase()
+									const limit = Math.min(Math.max(Number(args.limit ?? 20) || 20, 1), 50)
+									let cases = history.cases ?? []
+									if (text) cases = cases.filter((c) => JSON.stringify(c).toLowerCase().includes(text))
+									if (currency) cases = cases.filter((c) => JSON.stringify(c).toUpperCase().includes(`"${currency}"`))
+									return cases.slice(0, limit).map((c) => {
+										const invoice = (c.invoice ?? {}) as Record<string, any>
+										const wire = (c.wire ?? {}) as Record<string, any>
+										const srcCur = invoice.expectedAmount?.currency ?? wire.instructedAmount?.currency ?? "?"
+										const dstCur = wire.settledAmount?.currency ?? srcCur
+										return {
+											caseId: c.caseId,
+											title: c.title,
+											corridor: `${srcCur} → ${dstCur}`,
+											invoiced: invoice.expectedAmount ?? null,
+											settled: wire.settledAmount ?? null,
+										}
+									})
+								},
 								get_case_trace: async (args) => {
 									const response = await fetch("/api/history", { cache: "no-store" })
 									if (!response.ok) throw new Error(`Could not load trace (${response.status}).`)

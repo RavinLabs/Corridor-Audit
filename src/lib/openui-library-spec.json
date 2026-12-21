@@ -368,6 +368,26 @@
     "CalloutNote": {
       "signature": "CalloutNote(title: string, body: string, tone?: string)",
       "description": "Concise callout summarizing next steps, dispute rationale, or compliance notes."
+    },
+    "Sparkline": {
+      "signature": "Sparkline(label?: string, values: number[], displayValue?: string, tone?: string)",
+      "description": "Compact inline trend chart for KPI tiles: a small polyline of numeric values (at least 2) with optional label and display value. Best for showing direction/momentum inside a KPI card."
+    },
+    "ProgressBar": {
+      "signature": "ProgressBar(label: string, value: number, max?: number, displayValue?: string, tone?: string)",
+      "description": "Single labelled progress bar for budget-vs-actual, completion, quota or utilisation figures. Provide value and optional max (default 100) plus a displayValue such as '$316K of $516K'."
+    },
+    "Heatmap": {
+      "signature": "Heatmap(label?: string, values: number[], columns?: number, tone?: string)",
+      "description": "Calendar/activity heatmap grid where each numeric value becomes one cell, brighter for higher values. Best for daily activity, spend or error-density patterns over time."
+    },
+    "Gauge": {
+      "signature": "Gauge(label: string, value: number, max?: number, displayValue?: string, tone?: string)",
+      "description": "Semicircular gauge for a single percentage-like reading (recovery rate, utilisation, health score). Provide value, optional max (default 100), and displayValue."
+    },
+    "VisualPlaceholder": {
+      "signature": "VisualPlaceholder(title: string, subtitle?: string, tone?: string)",
+      "description": "Decorative visual tile used instead of a photo when no real image URL is available: gradient panel with sparkles icon, title and optional subtitle. Never requires an image URL."
     }
   },
   "componentGroups": [
@@ -850,6 +870,21 @@
       },
       "CalloutNote": {
         "$ref": "#/$defs/CalloutNote"
+      },
+      "Sparkline": {
+        "$ref": "#/$defs/Sparkline"
+      },
+      "ProgressBar": {
+        "$ref": "#/$defs/ProgressBar"
+      },
+      "Heatmap": {
+        "$ref": "#/$defs/Heatmap"
+      },
+      "Gauge": {
+        "$ref": "#/$defs/Gauge"
+      },
+      "VisualPlaceholder": {
+        "$ref": "#/$defs/VisualPlaceholder"
       }
     },
     "required": [
@@ -944,7 +979,12 @@
       "EvidenceList",
       "CorridorBarChart",
       "SettlementGateCard",
-      "CalloutNote"
+      "CalloutNote",
+      "Sparkline",
+      "ProgressBar",
+      "Heatmap",
+      "Gauge",
+      "VisualPlaceholder"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -4763,6 +4803,129 @@
         ],
         "additionalProperties": false,
         "description": "Concise callout summarizing next steps, dispute rationale, or compliance notes."
+      },
+      "Sparkline": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "values": {
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "displayValue": {
+            "type": "string"
+          },
+          "tone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "additionalProperties": false,
+        "description": "Compact inline trend chart for KPI tiles: a small polyline of numeric values (at least 2) with optional label and display value. Best for showing direction/momentum inside a KPI card."
+      },
+      "ProgressBar": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "displayValue": {
+            "type": "string"
+          },
+          "tone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "additionalProperties": false,
+        "description": "Single labelled progress bar for budget-vs-actual, completion, quota or utilisation figures. Provide value and optional max (default 100) plus a displayValue such as '$316K of $516K'."
+      },
+      "Heatmap": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "values": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "columns": {
+            "type": "number"
+          },
+          "tone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "additionalProperties": false,
+        "description": "Calendar/activity heatmap grid where each numeric value becomes one cell, brighter for higher values. Best for daily activity, spend or error-density patterns over time."
+      },
+      "Gauge": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "displayValue": {
+            "type": "string"
+          },
+          "tone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "additionalProperties": false,
+        "description": "Semicircular gauge for a single percentage-like reading (recovery rate, utilisation, health score). Provide value, optional max (default 100), and displayValue."
+      },
+      "VisualPlaceholder": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "tone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "Decorative visual tile used instead of a photo when no real image URL is available: gradient panel with sparkles icon, title and optional subtitle. Never requires an image URL."
       }
     }
   }

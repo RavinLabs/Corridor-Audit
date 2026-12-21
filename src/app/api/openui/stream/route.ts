@@ -3,7 +3,7 @@ import path from "node:path"
 import { initCorridorOrchestrator } from "@/runtime/orchestrator"
 import { authorizeCorridorRequest } from "@/core/security/authorization"
 import { PROVIDER_DEFAULTS, type ActiveProviderConfig } from "@/core/llm/providers"
-import type { SettlementCase } from "@/core/types"
+import type { SettlementCase, SourceRef } from "@/core/types"
 import { DEFAULT_WORKSPACE_ID, getCorridorDb } from "@/core/db/database"
 import { createStreamingParser, generateSystemPrompt, type ValidationError } from "@openuidev/lang-core"
 import OPENUI_LIBRARY_SPEC from "@/lib/openui-library-spec.json"
@@ -192,6 +192,7 @@ const OPENUI_SYSTEM_PROMPT = generateSystemPrompt({
 	tools: [
 		"get_selected_case: Read the full currently selected settlement case, computed specialist results, verdict, queue state, pending approval, and evidence.",
 		"list_cases: Read the loaded case summaries and queue counts.",
+		"query_cases: Fetch compact summaries of loaded cases filtered by optional text (corridor, vendor, verdict text), currency, and limit (max 50), e.g. query_cases({text: 'EUR', limit: 10}). Use this for exact case slices instead of guessing.",
 		"get_case_trace: Read the trace events for a case by caseId.",
 		"flag_fee: Save or clear a fee flag with caseId, item, flagged, charged, and expected.",
 		"resolve_breakpoint: Resolve an actually pending approval with caseId, decision (approve, reject, or stop), reason, and optional approvalId.",
@@ -425,17 +426,17 @@ function stripMarkdownFences(raw: string): string {
 }
 
 // Validate a generated program with the same parser setup the client Renderer uses.
-// Returns [] on any validator failure so validation can never break generation.
-function validateOpenUIProgram(text: string): ValidationError[] {
+// Returns no errors on any validator failure so validation can never break generation.
+function validateOpenUIProgram(text: string): { errors: ValidationError[]; incomplete: boolean } {
 	try {
 		const parser = createStreamingParser(
 			OPENUI_LIBRARY_SPEC.schema as Parameters<typeof createStreamingParser>[0],
 			OPENUI_LIBRARY_SPEC.root as Parameters<typeof createStreamingParser>[1],
 		)
 		const result = parser.set(text, true)
-		return (result.meta?.errors ?? []) as ValidationError[]
+		return { errors: (result.meta?.errors ?? []) as ValidationError[], incomplete: result.meta?.incomplete ?? false }
 	} catch {
-		return []
+		return { errors: [], incomplete: false }
 	}
 }
 
@@ -480,13 +481,43 @@ export async function POST(request: Request) {
 	const selectedCase = cases.find((item) => item.caseId === (body.caseId ?? caseId)) ?? cases.find((item) => item.caseId === caseId) ?? null
 	const state = orchestrator?.state
 	const selectedId = selectedCase?.caseId ?? caseId
-	const selectedTrace = selectedId === "NONE" ? [] : getCorridorDb().listCaseTrajectoryEvents(selectedId, DEFAULT_WORKSPACE_ID, 0, 100)
+	const selectedTrace = selectedId === "NONE" ? [] : getCorridorDb().listCaseTrajectoryEvents(selectedId, DEFAULT_WORKSPACE_ID, 0, 30)
 	const pendingApprovals = getCorridorDb().listPendingApprovals(DEFAULT_WORKSPACE_ID)
+	// Trim long raw source text (full MT103 blocks etc.) the analyses already summarise;
+	// every computed number the model may cite stays in computedAnalysis/completedAgents.
+	const trimSourceRefs = (refs: SourceRef[] | undefined): SourceRef[] | undefined =>
+		Array.isArray(refs) ? refs.map((r) => ({ ...r, rawExcerpt: typeof r.rawExcerpt === "string" ? r.rawExcerpt.slice(0, 220) : r.rawExcerpt })) : refs
+	const compactSourceFields = selectedCase
+		? {
+				...selectedCase,
+				wire: { ...selectedCase.wire, rawText: undefined, sourceRefs: trimSourceRefs(selectedCase.wire.sourceRefs) },
+				invoice: selectedCase.invoice
+					? { ...selectedCase.invoice, sourceRefs: trimSourceRefs(selectedCase.invoice.sourceRefs) }
+					: selectedCase.invoice,
+				candidateWires: selectedCase.candidateWires?.map((w) => ({ ...w, rawText: undefined, sourceRefs: trimSourceRefs(w.sourceRefs) })),
+			}
+		: null
+	const aggregates = {
+		totalCases: analyses.length,
+		byTone: {
+			ok: analyses.filter((a) => a.tone === "ok").length,
+			warn: analyses.filter((a) => a.tone === "warn").length,
+			bad: analyses.filter((a) => a.tone === "bad").length,
+		},
+		leakageByCurrency: analyses.reduce<Record<string, number>>((acc, a) => {
+			acc[a.dstCur] = (acc[a.dstCur] ?? 0) + a.leakageMinor
+			return acc
+		}, {}),
+		topLeakageCases: [...analyses]
+			.sort((x, y) => y.leakageMinor - x.leakageMinor)
+			.slice(0, 5)
+			.map((a) => ({ caseId: a.caseId, corridor: a.corridor, verdict: a.verdict, leakageMinor: a.leakageMinor, currency: a.dstCur })),
+	}
 	const contextPayload = {
 		userRequest: prompt,
 		selectedCaseId: selectedId,
 		selectedCase: selectedCase ? {
-			sourceFields: selectedCase,
+			sourceFields: compactSourceFields,
 			computedAnalysis: analyses.find((analysis) => analysis.caseId === selectedId) ?? null,
 			completedAgents: {
 				terms: state?.termsByCaseId.get(selectedId) ?? null,
@@ -503,10 +534,11 @@ export async function POST(request: Request) {
 			pendingApproval: pendingApprovals.find((approval) => approval.caseId === selectedId) ?? null,
 		} : null,
 		otherLoadedCases: analyses.filter((analysis) => analysis.caseId !== selectedId),
+		aggregates,
 		queueSummary: state?.queueStats ?? null,
 		pendingApprovals: pendingApprovals.map((approval) => ({ caseId: approval.caseId, toolName: approval.toolName, actionType: approval.actionType, createdAt: approval.createdAt })),
-		openuiActionLog: body.appContext?.openuiActionLog ?? [],
-		terminalEvents: body.appContext?.terminalEvents ?? [],
+		openuiActionLog: (body.appContext?.openuiActionLog ?? []).slice(-20),
+		terminalEvents: (body.appContext?.terminalEvents ?? []).slice(-20),
 		queueCaseIds: body.appContext?.queueCaseIds ?? [],
 		selectedCaseAgentStreams: body.appContext?.selectedCaseAgentStreams ?? null,
 	}
@@ -579,6 +611,7 @@ export async function POST(request: Request) {
 					text: `Connected to ${providerLabel}. Analyzing ${caseId} evidence and designing live OpenUI Lang interface...\n`,
 				})
 				const userContent = `User request: ${prompt}\n\nUse this case context only where relevant to answer that request. It includes the selected case's source fields, completed agent results, calculations, verdict, trace events, queue state, and approvals. Do not claim a field was checked if it is absent or an agent did not complete.\n\nCase and runtime context JSON:\n${JSON.stringify(contextPayload, null, 2)}\n\nGenerate the most suitable OpenUI interface for this request. If the request is not about the loaded cases, design freely from the prompt itself (clearly-labelled sample data is allowed). If it is about a loaded case, use only supplied facts.`
+				const isFactualCaseRequest = /audit|reconcil|verdict|dispute|settlement|corridor|selected case|this case|\bfee\b|\bfx\b|leakage|evidence|approval|breakpoint/i.test(prompt)
 				let fullRaw = await streamFromLiveLLM(
 					llmConfig,
 					OPENUI_SYSTEM_PROMPT,
@@ -592,19 +625,27 @@ export async function POST(request: Request) {
 						send({ type: "thinking", text: thought })
 					},
 					request.signal,
-					{ temperature: 0.7, maxTokens: 16384 },
+					{ temperature: isFactualCaseRequest ? 0.4 : 0.7, maxTokens: 16384 },
 				)
 				let finalClean = stripMarkdownFences(fullRaw)
-				let validationErrors = finalClean ? validateOpenUIProgram(finalClean) : []
-				if (!finalClean || !/^\s*root\s*=/m.test(finalClean) || validationErrors.length > 0) {
+				const firstValidation = finalClean ? validateOpenUIProgram(finalClean) : { errors: [] as ValidationError[], incomplete: false }
+				let validationErrors = firstValidation.errors
+				let validationIncomplete = firstValidation.incomplete
+				const firstErrorCount = validationErrors.length
+				let didRepair = false
+				if (!finalClean || !/^\s*root\s*=/m.test(finalClean) || validationErrors.length > 0 || validationIncomplete) {
 					// One auto-repair pass: feed the exact validation errors back and ask for a clean rewrite.
-					const errorList =
+					didRepair = true
+					const baseErrors =
 						validationErrors.length > 0
 							? validationErrors.slice(0, 20).map((e) => `- [${e.code}] ${e.component}${e.path} (statement: ${e.statementId ?? "?"}): ${e.message}`).join("\n")
 							: "(missing root assignment)"
+					const errorList = validationIncomplete
+						? `${baseErrors}\n- [incomplete] The program was truncated before it was complete. Rewrite the complete program, more concisely if needed, so nothing is cut off.`
+						: baseErrors
 					send({
 						type: "thinking",
-						text: `First pass had ${validationErrors.length} validation error(s). Repairing and regenerating...\n`,
+						text: `First pass had ${validationErrors.length} validation error(s)${validationIncomplete ? " and was incomplete" : ""}. Repairing and regenerating...\n`,
 					})
 					let repaired = ""
 					try {
@@ -624,13 +665,17 @@ export async function POST(request: Request) {
 					}
 					const repairedClean = stripMarkdownFences(repaired)
 					if (repairedClean && /^\s*root\s*=/m.test(repairedClean)) {
-						const repairedErrors = validateOpenUIProgram(repairedClean)
-						if (repairedErrors.length <= validationErrors.length) {
+						const repairedValidation = validateOpenUIProgram(repairedClean)
+						if (repairedValidation.errors.length <= validationErrors.length && (!validationIncomplete || !repairedValidation.incomplete)) {
 							finalClean = repairedClean
-							validationErrors = repairedErrors
+							validationErrors = repairedValidation.errors
+							validationIncomplete = repairedValidation.incomplete
 						}
 					}
 				}
+				console.info(
+					`[openui] provider=${providerLabel} mode=${mode} case=${caseId} firstErrors=${firstErrorCount} finalErrors=${validationErrors.length} incomplete=${validationIncomplete} repaired=${didRepair} chars=${finalClean.length}`,
+				)
 				if (!finalClean || !/^\s*root\s*=/m.test(finalClean)) {
 					send({ type: "replace", text: "" })
 					send({

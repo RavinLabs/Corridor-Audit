@@ -786,6 +786,189 @@ export const CalloutNote = defineComponent({
 	),
 })
 
+function chartToneClasses(tone?: string): { text: string; bg: string } {
+	switch ((tone ?? "ok").toLowerCase()) {
+		case "bad":
+		case "critical":
+		case "violation":
+		case "error":
+			return { text: "text-red-400", bg: "bg-red-500" }
+		case "warn":
+		case "warning":
+		case "review":
+		case "hold":
+			return { text: "text-[#f0c77f]", bg: "bg-[#f0c77f]" }
+		case "info":
+			return { text: "text-sky-300", bg: "bg-sky-400" }
+		case "neutral":
+			return { text: "text-[#9fb3ba]", bg: "bg-[#7c929a]" }
+		default:
+			return { text: "text-[#75e4c7]", bg: "bg-[#75e4c7]" }
+	}
+}
+
+export const Sparkline = defineComponent({
+	name: "Sparkline",
+	description:
+		"Compact inline trend chart for KPI tiles: a small polyline of numeric values (at least 2) with optional label and display value. Best for showing direction/momentum inside a KPI card.",
+	props: z.object({
+		label: z.string().optional(),
+		values: z.array(z.number()).min(2),
+		displayValue: z.string().optional(),
+		tone: z.string().optional(),
+	}),
+	component: ({ props, bindSource }) => {
+		const tone = chartToneClasses(props.tone)
+		const min = Math.min(...props.values)
+		const max = Math.max(...props.values)
+		const range = max - min || 1
+		const points = props.values
+			.map((v, i) => {
+				const x = (i / (props.values.length - 1)) * 100
+				const y = 28 - ((v - min) / range) * 24
+				return `${x.toFixed(1)},${y.toFixed(1)}`
+			})
+			.join(" ")
+		return (
+			<div {...bindSource?.()} className="rounded-xl border border-[#1c2a33] bg-[#0b1218] p-3.5">
+				{(props.label || props.displayValue) && (
+					<div className="mb-1.5 flex items-baseline justify-between gap-2">
+						<span className="text-[10px] font-bold uppercase tracking-[0.13em] text-[#7c929a]">{props.label}</span>
+						<span className="font-mono text-xs font-bold text-white">{props.displayValue}</span>
+					</div>
+				)}
+				<svg viewBox="0 0 100 32" preserveAspectRatio="none" className={cn("h-9 w-full", tone.text)} aria-hidden="true">
+					<polygon points={`0,32 ${points} 100,32`} fill="currentColor" opacity="0.15" stroke="none" />
+					<polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+				</svg>
+			</div>
+		)
+	},
+})
+
+export const ProgressBar = defineComponent({
+	name: "ProgressBar",
+	description:
+		"Single labelled progress bar for budget-vs-actual, completion, quota or utilisation figures. Provide value and optional max (default 100) plus a displayValue such as '$316K of $516K'.",
+	props: z.object({
+		label: z.string(),
+		value: z.number(),
+		max: z.number().optional(),
+		displayValue: z.string().optional(),
+		tone: z.string().optional(),
+	}),
+	component: ({ props, bindSource }) => {
+		const tone = chartToneClasses(props.tone)
+		const max = props.max && props.max > 0 ? props.max : 100
+		const pct = Math.max(0, Math.min(100, Math.round((props.value / max) * 100)))
+		return (
+			<div {...bindSource?.()} className="rounded-xl border border-[#1c2a33] bg-[#0b1218] p-3.5">
+				<div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+					<span className="font-semibold text-[#d2e0e4]">{props.label}</span>
+					<span className="font-mono font-bold text-white">{props.displayValue ?? `${pct}%`}</span>
+				</div>
+				<div className="h-2.5 w-full overflow-hidden rounded-full bg-[#131e26]">
+					<div className={cn("h-full rounded-full transition-all duration-700", tone.bg)} style={{ width: `${pct}%` }} />
+				</div>
+			</div>
+		)
+	},
+})
+
+export const Heatmap = defineComponent({
+	name: "Heatmap",
+	description:
+		"Calendar/activity heatmap grid where each numeric value becomes one cell, brighter for higher values. Best for daily activity, spend or error-density patterns over time.",
+	props: z.object({
+		label: z.string().optional(),
+		values: z.array(z.number()).min(1),
+		columns: z.number().optional(),
+		tone: z.string().optional(),
+	}),
+	component: ({ props, bindSource }) => {
+		const tone = chartToneClasses(props.tone)
+		const min = Math.min(...props.values)
+		const max = Math.max(...props.values)
+		const range = max - min || 1
+		const cols = props.columns && props.columns > 0 ? Math.round(props.columns) : 12
+		return (
+			<div {...bindSource?.()} className="rounded-xl border border-[#1c2a33] bg-[#0b1218] p-3.5">
+				{props.label && <div className="mb-2 text-[10px] font-bold uppercase tracking-[0.13em] text-[#7c929a]">{props.label}</div>}
+				<div className="flex flex-wrap gap-1" style={{ maxWidth: `${cols * 16}px` }}>
+					{props.values.map((v, i) => (
+						<div
+							key={i}
+							title={String(v)}
+							className={cn("h-3 w-3 rounded-[3px]", tone.bg)}
+							style={{ opacity: 0.15 + ((v - min) / range) * 0.85 }}
+						/>
+					))}
+				</div>
+			</div>
+		)
+	},
+})
+
+export const Gauge = defineComponent({
+	name: "Gauge",
+	description:
+		"Semicircular gauge for a single percentage-like reading (recovery rate, utilisation, health score). Provide value, optional max (default 100), and displayValue.",
+	props: z.object({
+		label: z.string(),
+		value: z.number(),
+		max: z.number().optional(),
+		displayValue: z.string().optional(),
+		tone: z.string().optional(),
+	}),
+	component: ({ props, bindSource }) => {
+		const tone = chartToneClasses(props.tone)
+		const max = props.max && props.max > 0 ? props.max : 100
+		const ratio = Math.max(0, Math.min(1, props.value / max))
+		const arcLength = Math.round(Math.PI * 80)
+		return (
+			<div {...bindSource?.()} className="rounded-xl border border-[#1c2a33] bg-[#0b1218] p-3.5 text-center">
+				<svg viewBox="0 0 200 112" className="mx-auto w-full max-w-[220px]" aria-hidden="true">
+					<path d="M20,104 A80,80 0 0 1 180,104" fill="none" strokeWidth="14" strokeLinecap="round" className="text-[#243642]" stroke="currentColor" />
+					<path
+						d="M20,104 A80,80 0 0 1 180,104"
+						fill="none"
+						strokeWidth="14"
+						strokeLinecap="round"
+						className={tone.text}
+						stroke="currentColor"
+						strokeDasharray={`${Math.round(ratio * arcLength)} ${arcLength}`}
+					/>
+				</svg>
+				<div className="-mt-9 font-mono text-xl font-bold text-white">{props.displayValue ?? `${Math.round(ratio * 100)}%`}</div>
+				<div className="mt-1 text-[10px] font-bold uppercase tracking-[0.13em] text-[#7c929a]">{props.label}</div>
+			</div>
+		)
+	},
+})
+
+export const VisualPlaceholder = defineComponent({
+	name: "VisualPlaceholder",
+	description:
+		"Decorative visual tile used instead of a photo when no real image URL is available: gradient panel with sparkles icon, title and optional subtitle. Never requires an image URL.",
+	props: z.object({
+		title: z.string(),
+		subtitle: z.string().optional(),
+		tone: z.string().optional(),
+	}),
+	component: ({ props, bindSource }) => (
+		<div
+			{...bindSource?.()}
+			className="flex flex-col items-center justify-center rounded-xl border border-[#1c2a33] bg-gradient-to-br from-[#0d2725] to-[#131e26] p-6 text-center"
+		>
+			<div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-[#75e4c7]">
+				<Sparkles className="h-5 w-5" />
+			</div>
+			<div className="text-sm font-bold text-white">{props.title}</div>
+			{props.subtitle && <p className="mt-1 max-w-sm text-xs leading-relaxed text-[#a8bcc3]">{props.subtitle}</p>}
+		</div>
+	),
+})
+
 // ---------------------------------------------------------------------------
 // Exported OpenUI Library
 // ---------------------------------------------------------------------------
@@ -802,5 +985,10 @@ export const corridorOpenUILibrary = openuiLibrary.extend({
 		CorridorBarChart,
 		SettlementGateCard,
 		CalloutNote,
+		Sparkline,
+		ProgressBar,
+		Heatmap,
+		Gauge,
+		VisualPlaceholder,
 	] },
 })
