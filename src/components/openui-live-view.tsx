@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 import { Renderer, type ActionEvent } from "@openuidev/react-lang"
 import { corridorOpenUILibrary } from "@/lib/openui-corridor"
+import { SelectBox } from "@/components/ui/select-box"
 import { cn } from "@/lib/utils"
 import type { CaseStreamEntry } from "./corridor-types"
 
@@ -361,18 +362,25 @@ export function OpenUILiveView({
 					className="flex flex-wrap items-center gap-2"
 				>
 					{availableCases.length > 0 && (
-						<select
+						<SelectBox
 							value={selectedCaseId}
-							onChange={(e) => setSelectedCaseId(e.target.value)}
-							className="h-9 rounded-lg border border-[#243642] bg-[#080d12] px-2.5 font-mono text-xs text-[#c7d3d6] focus:border-[#75e4c7] focus:outline-none"
-						>
-							<option value="">Auto-pick priority case</option>
-							{availableCases.map((c) => (
-								<option key={c.caseId} value={c.caseId}>
-									{c.caseId} ({c.corridor || "case"})
-								</option>
-							))}
-						</select>
+							onChange={(val) => setSelectedCaseId(val)}
+							className="w-full sm:w-[230px]"
+							buttonClassName="rounded-xl border-[#243642] font-mono text-xs text-[#c7d3d6] hover:border-[#3c5966] focus:border-[#75e4c7]"
+							menuClassName="min-w-[260px] rounded-xl border-[#283c48] bg-[#0b1218] p-1.5 shadow-2xl shadow-black/60"
+							options={[
+								{
+									value: "",
+									label: "Auto-pick priority case",
+									description: "Selects best violation or FX case",
+								},
+								...availableCases.map((c) => ({
+									value: c.caseId,
+									label: `${c.caseId} (${c.corridor || "case"})`,
+									description: c.title,
+								})),
+							]}
+						/>
 					)}
 					<input
 						type="text"
