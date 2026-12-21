@@ -72,7 +72,7 @@ export function SelectBox({
 				<span className="truncate">{active ? active.label : placeholder}</span>
 				<motion.span
 					animate={{ rotate: open ? 180 : 0 }}
-					transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+					transition={{ type: "spring", stiffness: 380, damping: 24 }}
 					className="inline-flex shrink-0"
 				>
 					<ChevronDown className="h-3.5 w-3.5 text-[#81949a]" />
@@ -82,11 +82,11 @@ export function SelectBox({
 			<AnimatePresence>
 				{open && (
 					<motion.div
-						initial={{ opacity: 0, y: -6, scale: 0.96 }}
+						initial={{ opacity: 0, y: -12, scale: 0.92 }}
 						animate={{ opacity: 1, y: 0, scale: 1 }}
-						exit={{ opacity: 0, y: -4, scale: 0.97 }}
-						transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-						style={{ transformOrigin: "top left" }}
+						exit={{ opacity: 0, y: -8, scale: 0.94 }}
+						transition={{ type: "spring", stiffness: 420, damping: 28, mass: 0.7 }}
+						style={{ transformOrigin: "top center" }}
 						className={cn(
 							"absolute left-0 z-50 mt-1.5 max-h-64 w-full min-w-[220px] overflow-y-auto rounded-xl border border-[#32454d] bg-[#0d141b] p-1.5 shadow-xl",
 							menuClassName,
@@ -98,9 +98,9 @@ export function SelectBox({
 								<motion.button
 									key={opt.value}
 									type="button"
-									initial={{ opacity: 0, y: -3 }}
-									animate={{ opacity: 1, y: 0 }}
-									transition={{ duration: 0.12, delay: Math.min(idx * 0.02, 0.08), ease: [0.22, 1, 0.36, 1] }}
+									initial={{ opacity: 0, x: -6 }}
+									animate={{ opacity: 1, x: 0 }}
+									transition={{ duration: 0.18, delay: Math.min(idx * 0.035, 0.14), ease: [0.22, 1, 0.36, 1] }}
 									onClick={() => {
 										onChange(opt.value)
 										setOpen(false)
