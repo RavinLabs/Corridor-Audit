@@ -158,7 +158,9 @@ html[data-theme="light"] [class~="hover:bg-[#080d12]"]:hover {
 
 html[data-theme="light"] [class~="hover:bg-[#101820]"]:hover,
 html[data-theme="light"] [class~="hover:bg-[#17232b]"]:hover,
-html[data-theme="light"] [class~="hover:bg-[#12342e]"]:hover {
+html[data-theme="light"] [class~="hover:bg-[#12342e]"]:hover,
+html[data-theme="light"] [class~="hover:bg-[#0d141b]"]:hover,
+html[data-theme="light"] [class~="hover:bg-[#142029]"]:hover {
 	background-color: #e5ebee !important;
 }
 
@@ -1074,29 +1076,32 @@ html[data-theme="light"] .landing-root .pipeline-timeline-marker {
 
 .workspace-recovery-overlay {
 	position: fixed;
-	inset: 0;
+	top: 12px;
+	right: 16px;
 	z-index: 100;
-	display: grid;
-	place-items: center;
-	background: hsl(var(--background) / 0.24);
-	backdrop-filter: blur(8px);
-	-webkit-backdrop-filter: blur(8px);
+	display: block;
+	max-width: calc(100vw - 32px);
 	color: hsl(var(--foreground));
 	pointer-events: none;
 }
 
 .workspace-recovery-content {
 	display: flex;
-	flex-direction: column;
+	flex-direction: row;
 	align-items: center;
-	gap: 18px;
+	gap: 8px;
+	padding: 7px 11px;
+	border: 1px solid hsl(var(--border));
+	border-radius: 999px;
+	background: hsl(var(--background) / 0.94);
+	box-shadow: 0 4px 16px hsl(220 35% 12% / 0.12);
 }
 
 .workspace-recovery-mark {
 	position: relative;
 	display: grid;
-	width: 58px;
-	height: 58px;
+	width: 20px;
+	height: 20px;
 	place-items: center;
 }
 
@@ -1112,7 +1117,7 @@ html[data-theme="light"] .landing-root .pipeline-timeline-marker {
 
 .workspace-recovery-message {
 	margin: 0;
-	font-size: 13px;
+	font-size: 11px;
 	font-weight: 500;
 	letter-spacing: 0.01em;
 	animation: workspace-recovery-text-in 240ms ease both;

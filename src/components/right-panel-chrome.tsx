@@ -72,7 +72,7 @@ export function RightPanelTabBar({
 }: RightPanelTabBarProps) {
 	return (
 		<div className="flex h-10 shrink-0 items-center gap-1 border-b border-[#1c2a33] bg-[#080d12] px-2">
-			<div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1">
+			<div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
 				{openTabs.map((tabId) => {
 					const meta = getTabMeta(tabId, counts)
 					const Icon = meta.icon
@@ -85,8 +85,8 @@ export function RightPanelTabBar({
 							className={cn(
 								"group flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-all",
 								active
-									? "border-[#2a3f4c] bg-[#101820] text-[#e3edef] shadow-sm"
-									: "border-transparent bg-transparent text-[#81949a] hover:bg-[#0d141b] hover:text-[#c7d3d6]",
+									? "border-[#2a3f4c] bg-[#0d141b] text-[#e3edef] shadow-sm"
+									: "border-transparent bg-transparent text-[#81949a] hover:bg-[#101820] hover:text-[#e3edef]",
 							)}
 						>
 							<button
