@@ -1,4 +1,4 @@
-export type WorkspaceView = "stream" | "inbound" | "vault" | "summary" | "settings"
+export type WorkspaceView = "stream" | "openui" | "inbound" | "vault" | "summary" | "settings"
 export type WorkspaceSettingsSection = "profile" | "providers" | "gate" | "workspace" | "team" | "data"
 
 export interface WorkspaceLocation {
@@ -8,6 +8,7 @@ export interface WorkspaceLocation {
 
 const VIEW_PATHS: Record<WorkspaceView, string> = {
 	stream: "/workspace/live-agent-stream",
+	openui: "/workspace/openui-live",
 	inbound: "/workspace/data-sources",
 	vault: "/workspace/raw-data-vault",
 	summary: "/workspace/corridor-summary",
@@ -25,6 +26,7 @@ const SETTINGS_PATHS: Record<WorkspaceSettingsSection, string> = {
 
 const PATH_LOCATIONS: Record<string, WorkspaceLocation> = {
 	"live-agent-stream": { view: "stream" },
+	"openui-live": { view: "openui" },
 	"data-sources": { view: "inbound" },
 	"raw-data-vault": { view: "vault" },
 	"corridor-summary": { view: "summary" },

@@ -1,0 +1,507 @@
+"use client"
+
+import React, { useCallback, useEffect, useRef, useState } from "react"
+import {
+	CheckCircle2,
+	Code2,
+	Flame,
+	MessageSquareText,
+	Play,
+	RefreshCw,
+	Sparkles,
+	Zap,
+} from "lucide-react"
+import { Renderer, type ActionEvent } from "@openuidev/react-lang"
+import { corridorOpenUILibrary } from "@/lib/openui-corridor"
+import { cn } from "@/lib/utils"
+import type { CaseStreamEntry } from "./corridor-types"
+
+interface OpenUILiveViewProps {
+	casesMap: Record<string, CaseStreamEntry>
+	caseOrder: string[]
+	activeCaseId: string | null
+	onResolveBreakpoint?: (
+		caseId: string,
+		decision: "approve" | "reject" | "stop",
+		reason?: string,
+	) => Promise<void> | void
+}
+
+type ViewMode = "ui" | "raw" | "source"
+
+const QUICK_PROMPTS: Array<{
+	label: string
+	prompt: string
+	mode: "case" | "fx" | "approvals" | "compare"
+}> = [
+	{
+		label: "Audit Case",
+		prompt: "Audit this settlement case and show fee violations with evidence",
+		mode: "case",
+	},
+	{
+		label: "FX Spread Forensics",
+		prompt: "Break down hidden FX spread markup vs interbank benchmark",
+		mode: "fx",
+	},
+	{
+		label: "Compare All Corridors",
+		prompt: "Compare all corridors and rank highest leakage",
+		mode: "compare",
+	},
+	{
+		label: "Approval Queue",
+		prompt: "What needs my settlement approval decision right now?",
+		mode: "approvals",
+	},
+]
+
+export function OpenUILiveView({
+	casesMap,
+	caseOrder,
+	activeCaseId,
+	onResolveBreakpoint,
+}: OpenUILiveViewProps) {
+	const [prompt, setPrompt] = useState(QUICK_PROMPTS[0].prompt)
+	const [selectedCaseId, setSelectedCaseId] = useState<string>(activeCaseId ?? "")
+	const [viewMode, setViewMode] = useState<ViewMode>("ui")
+	const [openuiResponse, setOpenuiResponse] = useState<string>("")
+	const [rawText, setRawText] = useState<string>("")
+	const [sourceKind, setSourceKind] = useState<string>("demo-dataset")
+	const [resolvedCaseId, setResolvedCaseId] = useState<string>("")
+	const [isStreaming, setIsStreaming] = useState(false)
+	const [burning, setBurning] = useState(false)
+	const [error, setError] = useState<string | null>(null)
+	const [actionLog, setActionLog] = useState<
+		Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>
+	>([])
+	const [flaggedCount, setFlaggedCount] = useState(0)
+	const abortRef = useRef<AbortController | null>(null)
+	const autoStartedRef = useRef(false)
+
+	const runStream = useCallback(
+		async (
+			nextPrompt: string,
+			mode?: "case" | "fx" | "approvals" | "compare",
+			overrideCaseId?: string,
+		) => {
+			abortRef.current?.abort()
+			const controller = new AbortController()
+			abortRef.current = controller
+
+			setError(null)
+			setIsStreaming(true)
+			setOpenuiResponse("")
+			setRawText("")
+			setFlaggedCount(0)
+
+			try {
+				const res = await fetch("/api/openui/stream", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						prompt: nextPrompt,
+						mode,
+						caseId: overrideCaseId || selectedCaseId || undefined,
+					}),
+					signal: controller.signal,
+				})
+				if (!res.ok || !res.body) {
+					throw new Error(`Stream request failed (${res.status})`)
+				}
+
+				const reader = res.body.getReader()
+				const decoder = new TextDecoder()
+				let buffer = ""
+				let acc = ""
+
+				while (true) {
+					const { value, done } = await reader.read()
+					if (done) break
+					buffer += decoder.decode(value, { stream: true })
+					const lines = buffer.split("\n")
+					buffer = lines.pop() ?? ""
+
+					for (const line of lines) {
+						const trimmed = line.trim()
+						if (!trimmed) continue
+						const evt = JSON.parse(trimmed) as
+							| { type: "meta"; source: string; caseId: string; rawText: string }
+							| { type: "delta"; text: string }
+							| { type: "done" }
+						if (evt.type === "meta") {
+							setSourceKind(evt.source)
+							setResolvedCaseId(evt.caseId)
+							setRawText(evt.rawText)
+						} else if (evt.type === "delta") {
+							acc += evt.text
+							setOpenuiResponse(acc)
+						}
+					}
+				}
+			} catch (err) {
+				if ((err as { name?: string })?.name === "AbortError") return
+				setError(err instanceof Error ? err.message : String(err))
+			} finally {
+				setIsStreaming(false)
+			}
+		},
+		[selectedCaseId],
+	)
+
+	// Auto-stream the first case on mount so judges see live OpenUI assembly immediately
+	useEffect(() => {
+		if (autoStartedRef.current) return
+		autoStartedRef.current = true
+		void runStream(QUICK_PROMPTS[0].prompt, "case", activeCaseId ?? undefined)
+		return () => abortRef.current?.abort()
+	}, [activeCaseId, runStream])
+
+	const handleBurnToggle = () => {
+		if (viewMode === "raw") {
+			setBurning(true)
+			setTimeout(() => {
+				setViewMode("ui")
+				setBurning(false)
+			}, 320)
+		} else {
+			setViewMode("raw")
+		}
+	}
+
+	const handleOpenUIAction = useCallback(
+		async (event: ActionEvent) => {
+			const ts = new Date().toLocaleTimeString("en-US", { hour12: false })
+			const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+			const params = (event.params ?? {}) as Record<string, unknown>
+
+			if (event.type === "flag_fee") {
+				const isFlagged = Boolean(params.flagged)
+				setFlaggedCount((c) => Math.max(0, c + (isFlagged ? 1 : -1)))
+				setActionLog((prev) => [
+					{
+						id,
+						ts,
+						status: isFlagged ? "warn" : "info",
+						message: `${isFlagged ? "Flagged" : "Cleared"} fee dispute item "${String(params.item ?? "")}" (${String(params.charged ?? "")}) on ${String(params.caseId ?? "")}`,
+					},
+					...prev.slice(0, 4),
+				])
+				return
+			}
+
+			if (event.type === "resolve_breakpoint") {
+				const caseId = String(params.caseId ?? resolvedCaseId ?? "")
+				const decision = String(params.decision ?? "approve") as "approve" | "reject" | "stop"
+				const reason = String(params.reason ?? "Resolved via OpenUI Live Gate")
+
+				let persisted = false
+				if (onResolveBreakpoint && caseId && casesMap[caseId]) {
+					try {
+						await onResolveBreakpoint(caseId, decision, reason)
+						persisted = true
+					} catch {
+						persisted = false
+					}
+				}
+
+				if (!persisted && caseId) {
+					try {
+						const r = await fetch(`/api/breakpoints/${encodeURIComponent(caseId)}/resolve`, {
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({ decision, reason }),
+						})
+						persisted = r.ok
+					} catch {
+						persisted = false
+					}
+				}
+
+				setActionLog((prev) => [
+					{
+						id,
+						ts,
+						status: decision === "reject" ? "warn" : "ok",
+						message: `Settlement Gate: ${decision.toUpperCase()} logged for ${caseId}${persisted ? " (persisted to audit trail)" : " (recorded in live session)"}`,
+					},
+					...prev.slice(0, 4),
+				])
+				return
+			}
+
+			setActionLog((prev) => [
+				{
+					id,
+					ts,
+					status: "info",
+					message: event.humanFriendlyMessage || `Action triggered: ${event.type}`,
+				},
+				...prev.slice(0, 4),
+			])
+		},
+		[casesMap, onResolveBreakpoint, resolvedCaseId],
+	)
+
+	const availableCases = caseOrder.map((id) => casesMap[id]).filter(Boolean)
+
+	return (
+		<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
+			{/* Hero Header */}
+			<div className="rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5">
+				<div className="flex flex-wrap items-center justify-between gap-4">
+					<div className="space-y-1.5">
+						<div className="flex flex-wrap items-center gap-2">
+							<span className="inline-flex items-center gap-1.5 rounded-full border border-[#225b51] bg-[#0d2725] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#75e4c7]">
+								<Sparkles className="h-3 w-3" />
+								OpenUI Lang · Streaming
+							</span>
+							<span className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-950/50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-orange-300">
+								<Flame className="h-3 w-3" />
+								Burn The Chat
+							</span>
+							<span className="rounded-full border border-[#243642] bg-[#0d141b] px-2.5 py-0.5 font-mono text-[10px] text-[#8fa4ac]">
+								source: {sourceKind}
+							</span>
+						</div>
+						<h1 className="text-xl font-extrabold tracking-tight text-white">
+							Stop reading payment audit essays — answer with live UI
+						</h1>
+						<p className="max-w-2xl text-xs leading-relaxed text-[#9cb0b7]">
+							Ask any reconciliation question and watch <code className="rounded bg-[#111c24] px-1.5 py-0.5 font-mono text-[#75e4c7]">@openuidev/react-lang</code> stream interactive verdict cards, FX spread forensics, disputable fee tables, and one-click settlement approval gates.
+						</p>
+					</div>
+
+					{/* View Mode Switcher + Burn Button */}
+					<div className="flex flex-wrap items-center gap-2">
+						<div className="flex items-center rounded-xl border border-[#1f303a] bg-[#080d12] p-1">
+							<button
+								type="button"
+								onClick={() => setViewMode("ui")}
+								className={cn(
+									"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+									viewMode === "ui"
+										? "bg-[#0d2725] text-[#75e4c7]"
+										: "text-[#80969e] hover:text-white",
+								)}
+							>
+								<Zap className="h-3.5 w-3.5" />
+								Live UI
+							</button>
+							<button
+								type="button"
+								onClick={() => setViewMode("raw")}
+								className={cn(
+									"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+									viewMode === "raw"
+										? "bg-[#2c2111] text-[#f0c77f]"
+										: "text-[#80969e] hover:text-white",
+								)}
+							>
+								<MessageSquareText className="h-3.5 w-3.5" />
+								Typical Chat
+							</button>
+							<button
+								type="button"
+								onClick={() => setViewMode("source")}
+								className={cn(
+									"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+									viewMode === "source"
+										? "bg-[#14232e] text-[#c7d3d6]"
+										: "text-[#80969e] hover:text-white",
+								)}
+							>
+								<Code2 className="h-3.5 w-3.5" />
+								OpenUI Lang
+							</button>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			{/* Prompt Bar */}
+			<div className="rounded-xl border border-[#1c2a33] bg-[#0b1218] p-3.5 space-y-3">
+				<form
+					onSubmit={(e) => {
+						e.preventDefault()
+						void runStream(prompt)
+					}}
+					className="flex flex-wrap items-center gap-2"
+				>
+					{availableCases.length > 0 && (
+						<select
+							value={selectedCaseId}
+							onChange={(e) => setSelectedCaseId(e.target.value)}
+							className="h-9 rounded-lg border border-[#243642] bg-[#080d12] px-2.5 font-mono text-xs text-[#c7d3d6] focus:border-[#75e4c7] focus:outline-none"
+						>
+							<option value="">Auto-pick priority case</option>
+							{availableCases.map((c) => (
+								<option key={c.caseId} value={c.caseId}>
+									{c.caseId} ({c.corridor || "case"})
+								</option>
+							))}
+						</select>
+					)}
+					<input
+						type="text"
+						value={prompt}
+						onChange={(e) => setPrompt(e.target.value)}
+						placeholder="Ask CorridorAudit anything — e.g. 'Break down hidden FX fees'..."
+						className="h-9 min-w-[220px] flex-1 rounded-lg border border-[#243642] bg-[#080d12] px-3 text-xs text-white placeholder:text-[#667c85] focus:border-[#75e4c7] focus:outline-none"
+					/>
+					<button
+						type="submit"
+						disabled={isStreaming}
+						className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
+					>
+						{isStreaming ? (
+							<>
+								<RefreshCw className="h-3.5 w-3.5 animate-spin" />
+								Streaming…
+							</>
+						) : (
+							<>
+								<Play className="h-3.5 w-3.5" />
+								Stream UI
+							</>
+						)}
+					</button>
+				</form>
+
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<div className="flex flex-wrap gap-1.5">
+						{QUICK_PROMPTS.map((qp) => (
+							<button
+								key={qp.label}
+								type="button"
+								onClick={() => {
+									setPrompt(qp.prompt)
+									setViewMode("ui")
+									void runStream(qp.prompt, qp.mode)
+								}}
+								className="rounded-full border border-[#243642] bg-[#080d12] px-3 py-1 text-[11px] font-semibold text-[#a8bcc3] transition-colors hover:border-[#75e4c7]/60 hover:text-white"
+							>
+								{qp.label}
+							</button>
+						))}
+					</div>
+					{flaggedCount > 0 && (
+						<span className="rounded-full border border-red-500/40 bg-red-950/60 px-2.5 py-0.5 text-[11px] font-bold text-red-200">
+							{flaggedCount} fee{flaggedCount === 1 ? "" : "s"} flagged for dispute
+						</span>
+					)}
+				</div>
+			</div>
+
+			{/* Error Banner */}
+			{error && (
+				<div className="rounded-xl border border-red-500/40 bg-red-950/40 px-4 py-3 text-xs text-red-200">
+					Stream error: {error}
+				</div>
+			)}
+
+			{/* Main Streaming Surface */}
+			<div
+				className={cn(
+					"transition-all duration-300",
+					burning && "scale-[0.985] opacity-40 blur-[1px]",
+				)}
+			>
+				{viewMode === "ui" && (
+					<div className="space-y-3">
+						{isStreaming && (
+							<div className="flex items-center gap-2 text-[11px] font-semibold text-[#75e4c7]">
+								<span className="h-2 w-2 animate-pulse rounded-full bg-[#75e4c7]" />
+								Assembling live OpenUI Lang interface…
+							</div>
+						)}
+						<Renderer
+							library={corridorOpenUILibrary}
+							response={openuiResponse || null}
+							isStreaming={isStreaming}
+							onAction={(evt) => {
+								void handleOpenUIAction(evt)
+							}}
+						/>
+					</div>
+				)}
+
+				{viewMode === "raw" && (
+					<div className="rounded-2xl border border-[#674b23] bg-[#16110a] p-5 space-y-4">
+						<div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#3a2b14] pb-3">
+							<div>
+								<div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#f0c77f]">
+									Typical AI Chat Response (Wall of Text)
+								</div>
+								<p className="mt-0.5 text-xs text-[#b7a588]">
+									Hard to scan, nothing clickable, no inline approval gate.
+								</p>
+							</div>
+							<button
+								type="button"
+								onClick={handleBurnToggle}
+								className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-600 to-red-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-lg shadow-orange-950/60 transition-transform hover:scale-[1.02]"
+							>
+								<Flame className="h-4 w-4" />
+								Burn this into OpenUI
+							</button>
+						</div>
+						<div className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-[#e6dac4]">
+							{rawText || "Run a prompt to compare raw text vs. streaming OpenUI."}
+						</div>
+					</div>
+				)}
+
+				{viewMode === "source" && (
+					<div className="overflow-hidden rounded-2xl border border-[#1c2a33] bg-[#060a0e]">
+						<div className="flex items-center justify-between border-b border-[#1c2a33] px-4 py-2.5">
+							<span className="font-mono text-[11px] font-bold text-[#75e4c7]">
+								Streaming OpenUI Lang Program ({openuiResponse.length} chars)
+							</span>
+							<button
+								type="button"
+								onClick={() => setViewMode("ui")}
+								className="text-[11px] font-semibold text-[#9cb0b7] hover:text-white"
+							>
+								Back to rendered UI →
+							</button>
+						</div>
+						<pre className="max-h-[520px] overflow-auto p-4 font-mono text-[11.5px] leading-relaxed text-[#c9e6df]">
+							{openuiResponse || "// Waiting for OpenUI Lang stream…"}
+						</pre>
+					</div>
+				)}
+			</div>
+
+			{/* Action Log */}
+			{actionLog.length > 0 && (
+				<div className="rounded-xl border border-[#1c2a33] bg-[#080d12] p-3.5">
+					<div className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7c929a]">
+						Live OpenUI Action Log
+					</div>
+					<div className="space-y-1.5">
+						{actionLog.map((entry) => (
+							<div
+								key={entry.id}
+								className="flex items-center gap-2 text-xs text-[#c7d3d6]"
+							>
+								<CheckCircle2
+									className={cn(
+										"h-3.5 w-3.5 shrink-0",
+										entry.status === "ok"
+											? "text-[#75e4c7]"
+											: entry.status === "warn"
+												? "text-[#f0c77f]"
+												: "text-[#80969e]",
+									)}
+								/>
+								<span className="font-mono text-[10px] text-[#6d838b]">{entry.ts}</span>
+								<span>{entry.message}</span>
+							</div>
+						))}
+					</div>
+				</div>
+			)}
+		</div>
+	)
+}

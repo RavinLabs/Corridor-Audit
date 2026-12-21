@@ -16,6 +16,7 @@ import {
 	PanelRightOpen,
 	Play,
 	Settings,
+	Sparkles,
 	Square,
 	Sun,
 	TerminalSquare,
@@ -63,6 +64,7 @@ import {
 } from "./corridor-types"
 import { InboundSourcesView } from "./inbound-sources-view"
 import { CaseQueuePanel, LiveRunConsole, RunTracePanel } from "./live-run-console"
+import { OpenUILiveView } from "./openui-live-view"
 import { RawVaultView } from "./raw-vault-view"
 import { type SettingsSection, SettingsView } from "./settings-view"
 import { type RuntimeConsoleEvent, WorkbenchTerminal } from "./workbench-terminal"
@@ -1096,6 +1098,7 @@ export function CorridorWorkspace({
 					</div>
 					<nav className={cn("w-full", leftCollapsed ? "space-y-1" : "space-y-1")} aria-label="Workspace navigation">
 						{[
+							{ id: "openui" as const, label: "OpenUI Live", icon: Sparkles },
 							{ id: "stream" as const, label: "Live Agent Stream", icon: Activity },
 							{ id: "inbound" as const, label: "Data Sources", icon: FileUp },
 							{ id: "vault" as const, label: "Raw Data Vault", icon: Database },
@@ -1319,6 +1322,7 @@ export function CorridorWorkspace({
 					<div className="mb-3 flex items-center justify-between gap-2 border-b border-[#1c2a33] pb-2 md:hidden">
 						<nav className="flex min-w-0 flex-1 gap-1 overflow-x-auto" aria-label="Mobile workspace navigation">
 							{[
+								{ id: "openui" as const, label: "OpenUI" },
 								{ id: "stream" as const, label: "Run" },
 								{ id: "inbound" as const, label: "Sources" },
 								{ id: "vault" as const, label: "Vault" },
@@ -1328,6 +1332,15 @@ export function CorridorWorkspace({
 						</nav>
 						<button type="button" aria-label="Open case inspector" onClick={() => { setRightCollapsed(false); setRightDrawerOpen(true) }} className="shrink-0 rounded border border-[#1c2a33] px-2.5 py-1.5 text-xs font-semibold text-[#c7d3d6]">Cases {verdicts.length}</button>
 					</div>
+					{view === "openui" && (
+						<OpenUILiveView
+							casesMap={casesMap}
+							caseOrder={caseOrder}
+							activeCaseId={activeCaseId}
+							onResolveBreakpoint={resolveBreakpoint}
+						/>
+					)}
+
 					{view === "stream" && (
 						<LiveRunConsole
 							entry={activeEntry}
