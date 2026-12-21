@@ -227,16 +227,10 @@ export function OpenUILiveView({
 									type: "meta"
 									source: string
 									caseId: string
-									rawText: string
-									engine?: "live-llm" | "fallback-synthesizer"
+									engine?: string
 									provider?: string
 							  }
-							| {
-									type: "engine"
-									engine: "live-llm" | "fallback-synthesizer"
-									provider?: string
-									reason?: string
-							  }
+							| { type: "error"; message: string }
 							| { type: "thinking"; text: string }
 							| { type: "chat_delta"; text: string }
 							| { type: "replace"; text: string }
@@ -244,9 +238,8 @@ export function OpenUILiveView({
 							| { type: "done" }
 						if (evt.type === "meta") {
 							setResolvedCaseId(evt.caseId)
-							if (outputMode === "openui") setRawText(evt.rawText)
-						} else if (evt.type === "engine") {
-							// engine metadata kept internal
+						} else if (evt.type === "error") {
+							setError(evt.message)
 						} else if (evt.type === "thinking") {
 							thoughtAcc += evt.text
 							setThinkingText(thoughtAcc)
