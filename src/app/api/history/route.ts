@@ -9,31 +9,41 @@ export const dynamic = "force-dynamic"
 export async function GET(request: Request) {
 	const denied = await authorizeCorridorRequest(request, "viewer")
 	if (denied) return denied
+	const url = new URL(request.url)
+	const lightMode = url.searchParams.get("light") === "1"
+	const onlyTrajectoryFor = url.searchParams.get("trajectoryCaseId")?.trim() || ""
+
 	const orchestrator = initCorridorOrchestrator()
+	const db = getCorridorDb()
 	const verdicts = [...orchestrator.state.auditByCaseId.values()].reverse()
-	const cases = [...orchestrator.state.casesById.values()].map((c) => ({
-		caseId: c.caseId,
-		title: c.title,
-		channelLabel: c.channelLabel,
-		corridor: `${c.invoice?.expectedAmount.currency ?? c.wire.instructedAmount?.currency ?? "USD"} → ${c.wire.settledAmount.currency}`,
-		rawCase: c,
-		terms: orchestrator.state.termsByCaseId.get(c.caseId) ?? null,
-		fx: orchestrator.state.fxByCaseId.get(c.caseId) ?? null,
-		wire: orchestrator.state.wireByCaseId.get(c.caseId) ?? null,
-		anomaly: orchestrator.state.anomalyByCaseId.get(c.caseId) ?? null,
-		verdict: orchestrator.state.auditByCaseId.get(c.caseId) ?? null,
-		pauseCheckpoint:
-			orchestrator.state.pausedCheckpointsByCaseId.get(c.caseId) ??
-			getCorridorDb().loadCasePauseCheckpoint(c.caseId, DEFAULT_WORKSPACE_ID) ??
-			null,
-		trajectory: getCorridorDb().listCaseTrajectoryEvents(c.caseId, DEFAULT_WORKSPACE_ID),
-	}))
+	const cases = [...orchestrator.state.casesById.values()].map((c) => {
+		const includeTrajectory = !lightMode || (onlyTrajectoryFor && onlyTrajectoryFor === c.caseId)
+		return {
+			caseId: c.caseId,
+			title: c.title,
+			channelLabel: c.channelLabel,
+			corridor: `${c.invoice?.expectedAmount.currency ?? c.wire.instructedAmount?.currency ?? "USD"} → ${c.wire.settledAmount.currency}`,
+			rawCase: c,
+			terms: orchestrator.state.termsByCaseId.get(c.caseId) ?? null,
+			fx: orchestrator.state.fxByCaseId.get(c.caseId) ?? null,
+			wire: orchestrator.state.wireByCaseId.get(c.caseId) ?? null,
+			anomaly: orchestrator.state.anomalyByCaseId.get(c.caseId) ?? null,
+			verdict: orchestrator.state.auditByCaseId.get(c.caseId) ?? null,
+			pauseCheckpoint:
+				orchestrator.state.pausedCheckpointsByCaseId.get(c.caseId) ??
+				db.loadCasePauseCheckpoint(c.caseId, DEFAULT_WORKSPACE_ID) ??
+				null,
+			trajectory: includeTrajectory
+				? db.listCaseTrajectoryEvents(c.caseId, DEFAULT_WORKSPACE_ID)
+				: [],
+		}
+	})
 
 	return NextResponse.json({
 		verdicts,
 		cases,
 		ledgerEvents: orchestrator.state.ledgerEvents,
 		queueStats: orchestrator.state.queueStats,
-		pendingApprovals: getCorridorDb().listPendingApprovals(DEFAULT_WORKSPACE_ID),
+		pendingApprovals: db.listPendingApprovals(DEFAULT_WORKSPACE_ID),
 	})
 }

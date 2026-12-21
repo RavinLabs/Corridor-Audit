@@ -107,6 +107,8 @@ export class TeamMemberInputError extends Error {
 
 export class CorridorDatabase {
 	private readonly db: DatabaseSync
+	private readonly trajectoryCache = new Map<string, { lastSequence: number; events: TrajectoryEvent[] }>()
+	private static readonly MAX_TRAJECTORY_CACHE_CASES = 500
 
 	private inTransaction<T>(work: () => T): T {
 		const nested = this.db.isTransaction
@@ -1457,19 +1459,48 @@ export class CorridorDatabase {
 
 	listCaseTrajectoryEvents(caseId: string, workspaceId = DEFAULT_WORKSPACE_ID, afterSequence = 0, limit = 20_000): TrajectoryEvent[] {
 		const boundedLimit = Math.max(1, Math.min(20_000, Math.floor(limit)))
+		const normalizedAfter = Math.max(0, Math.floor(afterSequence))
+		const cacheKey = `${workspaceId}:${caseId}`
+		const useCache = normalizedAfter === 0 && boundedLimit >= 20_000
+		const cached = useCache ? this.trajectoryCache.get(cacheKey) : undefined
+		const queryAfter = cached ? cached.lastSequence : normalizedAfter
+
 		const rows = this.db.prepare(`SELECT sequence, event_json, event_json_encrypted FROM case_trajectory_events
 			WHERE workspace_id = ? AND case_id = ? AND sequence > ? ORDER BY sequence ASC LIMIT ?`)
-			.all(workspaceId, caseId, Math.max(0, Math.floor(afterSequence)), boundedLimit) as Array<{
+			.all(workspaceId, caseId, queryAfter, boundedLimit) as Array<{
 				sequence: number
 				event_json: string
 				event_json_encrypted: number
 			}>
-		return rows.map((row) => {
+
+		const decoded = rows.map((row) => {
 			const event = Number(row.event_json_encrypted) === 1
 				? decryptJson<TrajectoryEvent>(row.event_json)
 				: JSON.parse(row.event_json) as TrajectoryEvent
 			return { ...event, sequence: Number(row.sequence) }
 		})
+
+		if (useCache) {
+			if (cached) {
+				if (decoded.length > 0) {
+					const merged = cached.events.concat(decoded)
+					const trimmed = merged.length > 20_000 ? merged.slice(merged.length - 20_000) : merged
+					const lastSequence = Number(trimmed[trimmed.length - 1]?.sequence ?? cached.lastSequence)
+					this.trajectoryCache.set(cacheKey, { lastSequence, events: trimmed })
+					return trimmed.slice()
+				}
+				return cached.events.slice()
+			}
+			const lastSequence = decoded.length > 0 ? Number(decoded[decoded.length - 1]?.sequence ?? 0) : 0
+			if (this.trajectoryCache.size >= CorridorDatabase.MAX_TRAJECTORY_CACHE_CASES) {
+				const oldestKey = this.trajectoryCache.keys().next().value
+				if (oldestKey) this.trajectoryCache.delete(oldestKey)
+			}
+			this.trajectoryCache.set(cacheKey, { lastSequence, events: decoded })
+			return decoded.slice()
+		}
+
+		return decoded
 	}
 
 	listTrajectoryEventsAfter(workspaceId = DEFAULT_WORKSPACE_ID, afterSequence = 0, limit = 1000): TrajectoryEvent[] {
@@ -2526,6 +2557,7 @@ export class CorridorDatabase {
 			let deleted = 0
 			for (const caseId of ids) {
 				this.db.prepare("DELETE FROM case_trajectory_events WHERE workspace_id = ? AND case_id = ?").run(workspaceId, caseId)
+				this.trajectoryCache.delete(`${workspaceId}:${caseId}`)
 				this.db.prepare("DELETE FROM case_checkpoints WHERE workspace_id = ? AND case_id = ?").run(workspaceId, caseId)
 				this.db.prepare("DELETE FROM review_approvals WHERE workspace_id = ? AND case_id = ?").run(workspaceId, caseId)
 				this.db.prepare("DELETE FROM audit_verdicts WHERE workspace_id = ? AND case_id = ?").run(workspaceId, caseId)
@@ -2561,6 +2593,9 @@ export class CorridorDatabase {
 	resetWorkspaceOperationalData(workspaceId = DEFAULT_WORKSPACE_ID): void {
 		this.transaction(() => {
 			this.db.prepare("DELETE FROM case_trajectory_events WHERE workspace_id = ?").run(workspaceId)
+			for (const key of this.trajectoryCache.keys()) {
+				if (key.startsWith(`${workspaceId}:`)) this.trajectoryCache.delete(key)
+			}
 			this.db.prepare("DELETE FROM case_checkpoints WHERE workspace_id = ?").run(workspaceId)
 			this.db.prepare("DELETE FROM review_approvals WHERE workspace_id = ?").run(workspaceId)
 			this.db.prepare("DELETE FROM audit_verdicts WHERE workspace_id = ?").run(workspaceId)

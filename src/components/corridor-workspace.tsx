@@ -162,7 +162,20 @@ export function CorridorWorkspace({
 	const [rightCollapsed, setRightCollapsed] = useState(false)
 	const [rightDrawerOpen, setRightDrawerOpen] = useState(false)
 	const [terminalOpen, setTerminalOpen] = useState(true)
-	const [bottomTab, setBottomTab] = useState<"terminal" | "trace" | "queue">("terminal")
+	const [bottomTab, setBottomTab] = useState<"terminal" | "trace" | "queue" | "action-log">("terminal")
+	const [openuiActionLog, setOpenuiActionLog] = useState<Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>>([])
+	useEffect(() => {
+		const syncOpenUILog = (event: Event) => {
+			const state = (event as CustomEvent<{ actionLog?: typeof openuiActionLog }>).detail
+			if (Array.isArray(state?.actionLog)) setOpenuiActionLog(state.actionLog)
+		}
+		window.addEventListener("corridor-openui-state", syncOpenUILog)
+		try {
+			const cached = JSON.parse(window.sessionStorage.getItem("corridor-openui-live-state-v1") || "null") as { actionLog?: typeof openuiActionLog } | null
+			if (Array.isArray(cached?.actionLog)) setOpenuiActionLog(cached.actionLog)
+		} catch { /* ignore invalid cached UI state */ }
+		return () => window.removeEventListener("corridor-openui-state", syncOpenUILog)
+	}, [])
 	const [terminalHeight, setTerminalHeight] = useState(420)
 	const [terminalEvents, setTerminalEvents] = useState<RuntimeConsoleEvent[]>([])
 	const [reviewActionError, setReviewActionError] = useState<string | null>(null)
@@ -566,40 +579,53 @@ export function CorridorWorkspace({
 
 	useEffect(() => {
 		let cancelled = false
+		let lastHistorySyncAt = 0
+		const syncHistoryThrottled = (force = false) => {
+			if (cancelled) return
+			const now = Date.now()
+			if (!force && now - lastHistorySyncAt < 5_000) return
+			lastHistorySyncAt = now
+			void refreshHistory()
+		}
+
 		void (async () => {
-			try {
-				const health = (await (await fetch("/api/runtime/status", { cache: "no-store" })).json()) as {
-					provider: ProviderStatus
-					breakpointMode: "risk_only" | "step_tool"
-					queueStats: QueueStats
+			const statusPromise = (async () => {
+				try {
+					const health = (await (await fetch("/api/runtime/status", { cache: "no-store" })).json()) as {
+						provider: ProviderStatus
+						breakpointMode: "risk_only" | "step_tool"
+						queueStats: QueueStats
+					}
+					if (cancelled) return
+					setProvider(health.provider)
+					setBreakpointMode(health.breakpointMode)
+					setQueueStats(health.queueStats)
+				} catch {
+					// ignore
+				} finally {
+					if (!cancelled) {
+						setRecoveryStage("ready")
+						setRecoveryOverlayVisible(false)
+					}
 				}
-				if (cancelled) return
-				setProvider(health.provider)
-				setBreakpointMode(health.breakpointMode)
-				setQueueStats(health.queueStats)
-			} catch {
-				// ignore
-			}
-			if (!cancelled) setRecoveryStage("recovering")
-			await refreshHistory()
-			if (!cancelled) {
-				setRecoveryStage("ready")
-				setRecoveryOverlayVisible(false)
-			}
+			})()
+
+			lastHistorySyncAt = Date.now()
+			await Promise.allSettled([statusPromise, refreshHistory()])
 		})()
 
 		let hasConnectedOnce = false
 		const es = new EventSource("/api/events")
 		es.onopen = () => {
 			setSseConnected(true)
-			if (hasConnectedOnce && !cancelled) void refreshHistory()
+			if (hasConnectedOnce && !cancelled) syncHistoryThrottled()
 			hasConnectedOnce = true
 		}
 		es.onerror = () => setSseConnected(false)
 
 		const syncIfVisible = () => {
 			if (!cancelled && document.visibilityState === "visible") {
-				void refreshHistory()
+				syncHistoryThrottled()
 			}
 		}
 		document.addEventListener("visibilitychange", syncIfVisible)
@@ -1340,6 +1366,9 @@ export function CorridorWorkspace({
 							caseOrder={caseOrder}
 							activeCaseId={activeCaseId}
 							onResolveBreakpoint={resolveBreakpoint}
+											actionLog={openuiActionLog}
+											setActionLog={setOpenuiActionLog}
+										terminalEvents={terminalEvents}
 							onOpenInspector={(caseId, tab) => {
 								setModalTab(tab ?? "ledger")
 								setModalCaseId(caseId)
@@ -1480,6 +1509,12 @@ export function CorridorWorkspace({
 								onUploadRequest={() => quickFileInputRef.current?.click()}
 								queueStats={queueStats}
 							/>
+						}
+						actionLogCount={openuiActionLog.length}
+						actionLogContent={
+							<div className="space-y-2">
+								{openuiActionLog.length === 0 ? <p className="rounded-lg border border-[#1c2a33] bg-[#0b1218] p-3 text-xs text-[#80969e]">No OpenUI actions yet. Flag a fee or make a settlement decision to see it here.</p> : openuiActionLog.map((entry) => <div key={entry.id} className="flex items-start gap-2 rounded-lg border border-[#152028] bg-[#0b1218] px-3 py-2 text-xs text-[#c7d3d6]"><span className={cn("mt-0.5 h-2 w-2 shrink-0 rounded-full", entry.status === "ok" ? "bg-[#75e4c7]" : entry.status === "warn" ? "bg-[#f0c77f]" : "bg-[#80969e]")} /><span className="font-mono text-[10px] text-[#6d838b]">{entry.ts}</span><span>{entry.message}</span></div>)}
+							</div>
 						}
 					/>
 				</main>
@@ -1686,7 +1721,7 @@ export function CorridorWorkspace({
 				</div>
 				<div className="flex items-center gap-3 font-mono">
 					<span className="hidden sm:inline">{queueStats.waiting} waiting · {queueStats.active} active · {queueStats.done} done</span>
-					<button type="button" onClick={() => setTerminalOpen((value) => !value)} className="inline-flex items-center gap-1 hover:text-[#e3edef]"><TerminalSquare className="h-3 w-3" />Terminal</button>
+					<button type="button" onClick={() => { setBottomTab("terminal"); setTerminalOpen(true) }} className="inline-flex items-center gap-1 hover:text-[#e3edef]"><TerminalSquare className="h-3 w-3" />Terminal</button>
 				</div>
 			</footer>
 
