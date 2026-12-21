@@ -233,7 +233,7 @@ const FxSpreadCard = defineComponent({
 	}),
 	component: ({ props, bindSource }) => {
 		const severity = props.spreadBps >= 80 ? "bad" : props.spreadBps >= 35 ? "warn" : "ok"
-		const fillPct = Math.min(100, Math.max(6, Math.round((props.spreadBps / 250) * 100)))
+		const fillPct = props.spreadBps <= 0 ? 0 : Math.min(100, Math.max(6, Math.round((props.spreadBps / 250) * 100)))
 		return (
 			<div
 				{...bindSource?.()}
