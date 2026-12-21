@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useEffect, useState } from "react"
 import {
 	AlertTriangle,
 	ArrowRight,
@@ -118,6 +118,96 @@ const AuditGrid = defineComponent({
 // Domain Components
 // ---------------------------------------------------------------------------
 
+function VerdictBannerInner({
+	caseId,
+	title,
+	corridor,
+	verdict,
+	tone,
+	impact,
+	summary,
+}: {
+	caseId: string
+	title: string
+	corridor: string
+	verdict: string
+	tone: string
+	impact: string
+	summary: string
+}) {
+	const triggerAction = useTriggerAction()
+	const isStreaming = useIsStreaming()
+	const isBad = ["bad", "critical", "violation", "error"].includes(tone.toLowerCase())
+	const isWarn = ["warn", "warning", "review", "hold"].includes(tone.toLowerCase())
+	const Icon = isBad ? ShieldAlert : isWarn ? AlertTriangle : ShieldCheck
+
+	return (
+		<div
+			className={cn(
+				"relative overflow-hidden rounded-2xl border p-5 transition-all",
+				toneBorderClasses(tone),
+			)}
+		>
+			<div className="flex flex-wrap items-start justify-between gap-4">
+				<div className="min-w-0 flex-1 space-y-2">
+					<div className="flex flex-wrap items-center gap-2">
+						<button
+							type="button"
+							disabled={isStreaming}
+							onClick={() =>
+								triggerAction(`Open case review for ${caseId}`, undefined, {
+									type: "open_review",
+									params: { caseId, verdict },
+								})
+							}
+							className="cursor-pointer rounded-md border border-[#243642] bg-[#0d141b] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#94aab2] transition-colors hover:border-[#75e4c7]/60 hover:text-white disabled:opacity-50"
+						>
+							{caseId}
+						</button>
+						<span className="inline-flex items-center gap-1 rounded-md border border-[#243642] bg-[#0d141b] px-2 py-0.5 text-[11px] font-semibold text-[#c7d3d6]">
+							{corridor}
+						</span>
+						<button
+							type="button"
+							disabled={isStreaming}
+							onClick={() =>
+								triggerAction(`Open review inspector for ${caseId}`, undefined, {
+									type: "open_review",
+									params: { caseId, verdict },
+								})
+							}
+							title="Click to open full case review and settlement inspector"
+							className={cn(
+								"inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50",
+								toneBadgeClasses(tone),
+							)}
+						>
+							<Icon className="h-3.5 w-3.5" />
+							{verdict}
+							<ArrowRight className="h-3 w-3 opacity-80" />
+						</button>
+					</div>
+					<h2 className="text-lg font-bold tracking-tight text-white">{title}</h2>
+					<p className="max-w-3xl text-sm leading-relaxed text-[#b2c3c9]">{summary}</p>
+				</div>
+				<div className="shrink-0 rounded-xl border border-[#243642] bg-[#080d12]/80 px-4 py-3 text-right">
+					<div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7c929a]">
+						Estimated Leakage
+					</div>
+					<div
+						className={cn(
+							"mt-1 font-mono text-2xl font-extrabold tabular-nums",
+							isBad ? "text-red-300" : isWarn ? "text-[#f0c77f]" : "text-[#75e4c7]",
+						)}
+					>
+						{impact}
+					</div>
+				</div>
+			</div>
+		</div>
+	)
+}
+
 const VerdictBanner = defineComponent({
 	name: "VerdictBanner",
 	description: "Headline verdict banner for a payment reconciliation case or corridor.",
@@ -130,57 +220,19 @@ const VerdictBanner = defineComponent({
 		impact: z.string(),
 		summary: z.string(),
 	}),
-	component: ({ props, bindSource }) => {
-		const isBad = ["bad", "critical", "violation", "error"].includes(props.tone.toLowerCase())
-		const isWarn = ["warn", "warning", "review", "hold"].includes(props.tone.toLowerCase())
-		const Icon = isBad ? ShieldAlert : isWarn ? AlertTriangle : ShieldCheck
-		return (
-			<div
-				{...bindSource?.()}
-				className={cn(
-					"relative overflow-hidden rounded-2xl border p-5 transition-all",
-					toneBorderClasses(props.tone),
-				)}
-			>
-				<div className="flex flex-wrap items-start justify-between gap-4">
-					<div className="min-w-0 flex-1 space-y-2">
-						<div className="flex flex-wrap items-center gap-2">
-							<span className="rounded-md border border-[#243642] bg-[#0d141b] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#94aab2]">
-								{props.caseId}
-							</span>
-							<span className="inline-flex items-center gap-1 rounded-md border border-[#243642] bg-[#0d141b] px-2 py-0.5 text-[11px] font-semibold text-[#c7d3d6]">
-								{props.corridor}
-							</span>
-							<span
-								className={cn(
-									"inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide",
-									toneBadgeClasses(props.tone),
-								)}
-							>
-								<Icon className="h-3.5 w-3.5" />
-								{props.verdict}
-							</span>
-						</div>
-						<h2 className="text-lg font-bold tracking-tight text-white">{props.title}</h2>
-						<p className="max-w-3xl text-sm leading-relaxed text-[#b2c3c9]">{props.summary}</p>
-					</div>
-					<div className="shrink-0 rounded-xl border border-[#243642] bg-[#080d12]/80 px-4 py-3 text-right">
-						<div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7c929a]">
-							Estimated Leakage
-						</div>
-						<div
-							className={cn(
-								"mt-1 font-mono text-2xl font-extrabold tabular-nums",
-								isBad ? "text-red-300" : isWarn ? "text-[#f0c77f]" : "text-[#75e4c7]",
-							)}
-						>
-							{props.impact}
-						</div>
-					</div>
-				</div>
-			</div>
-		)
-	},
+	component: ({ props, bindSource }) => (
+		<div {...bindSource?.()}>
+			<VerdictBannerInner
+				caseId={props.caseId}
+				title={props.title}
+				corridor={props.corridor}
+				verdict={props.verdict}
+				tone={props.tone}
+				impact={props.impact}
+				summary={props.summary}
+			/>
+		</div>
+	),
 })
 
 const MetricTile = defineComponent({
@@ -338,6 +390,15 @@ function FeeAuditTableInner({
 	const triggerAction = useTriggerAction()
 	const isStreaming = useIsStreaming()
 	const [flagged, setFlagged] = useState<Record<string, boolean>>({})
+	useEffect(() => {
+		let cancelled = false
+		void fetch("/api/openui/fee-flags", { cache: "no-store" }).then(async (response) => {
+			if (!response.ok) return
+			const payload = await response.json() as { flags?: Array<{ caseId?: string; item?: string }> }
+			if (!cancelled) setFlagged(Object.fromEntries((payload.flags ?? []).filter((flag) => flag.caseId === caseId).map((flag) => [flag.item ?? "", true])))
+		}).catch(() => undefined)
+		return () => { cancelled = true }
+	}, [caseId])
 
 	const toggleFlag = (row: z.infer<typeof FeeRowSchema>) => {
 		const next = !flagged[row.item]
@@ -446,6 +507,69 @@ const EvidenceItemSchema = z.object({
 	excerpt: z.string(),
 })
 
+function EvidenceListInner({
+	title,
+	items,
+}: {
+	title: string
+	items: Array<z.infer<typeof EvidenceItemSchema>>
+}) {
+	const triggerAction = useTriggerAction()
+	const isStreaming = useIsStreaming()
+
+	return (
+		<div className="rounded-xl border border-[#1c2a33] bg-[#0b1218] p-4">
+			<div className="mb-3 flex items-center justify-between gap-2">
+				<div className="flex items-center gap-2">
+					<FileSearch className="h-4 w-4 text-[#75e4c7]" />
+					<h3 className="text-sm font-bold text-white">{title}</h3>
+				</div>
+				<span className="text-[11px] text-[#7c929a]">Click any source to inspect</span>
+			</div>
+			<div className="space-y-2.5">
+				{items.map((item, idx) => (
+					<button
+						key={`${item.recordId}-${idx}`}
+						type="button"
+						disabled={isStreaming}
+						onClick={() =>
+							triggerAction(`Open evidence ${item.sourceType} ${item.recordId}`, undefined, {
+								type: "open_evidence",
+								params: {
+									sourceType: item.sourceType,
+									recordId: item.recordId,
+									field: item.field,
+									excerpt: item.excerpt,
+								},
+							})
+						}
+						className="group w-full cursor-pointer rounded-lg border border-[#182630] bg-[#080d12] p-3 text-left transition-all hover:border-[#75e4c7]/60 hover:bg-[#0f1921] active:scale-[0.995] disabled:opacity-50"
+					>
+						<div className="flex flex-wrap items-center justify-between gap-2">
+							<div className="flex flex-wrap items-center gap-2">
+								<span className="rounded border border-[#225b51] bg-[#0d2725] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#75e4c7]">
+									{item.sourceType}
+								</span>
+								<span className="font-mono text-[11px] font-semibold text-[#c7d3d6] group-hover:text-white">
+									{item.recordId}
+								</span>
+								<span className="text-[11px] text-[#7c929a]">· {item.field}</span>
+							</div>
+							<span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#75e4c7] opacity-75 transition-opacity group-hover:opacity-100">
+								Open source
+								<ArrowRight className="h-3 w-3" />
+							</span>
+						</div>
+						<p className="mt-1.5 font-mono text-[11px] leading-relaxed text-[#9cb0b7]">
+							{item.excerpt}
+						</p>
+					</button>
+				))}
+			</div>
+		</div>
+	)
+}
+
 const EvidenceList = defineComponent({
 	name: "EvidenceList",
 	description: "Source-linked audit evidence citations from MT103, CAMT.053, CSV, or invoices.",
@@ -454,32 +578,8 @@ const EvidenceList = defineComponent({
 		items: z.array(EvidenceItemSchema),
 	}),
 	component: ({ props, bindSource }) => (
-		<div {...bindSource?.()} className="rounded-xl border border-[#1c2a33] bg-[#0b1218] p-4">
-			<div className="mb-3 flex items-center gap-2">
-				<FileSearch className="h-4 w-4 text-[#75e4c7]" />
-				<h3 className="text-sm font-bold text-white">{props.title}</h3>
-			</div>
-			<div className="space-y-2.5">
-				{props.items.map((item, idx) => (
-					<div
-						key={`${item.recordId}-${idx}`}
-						className="rounded-lg border border-[#182630] bg-[#080d12] p-3"
-					>
-						<div className="flex flex-wrap items-center gap-2">
-							<span className="rounded border border-[#225b51] bg-[#0d2725] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#75e4c7]">
-								{item.sourceType}
-							</span>
-							<span className="font-mono text-[11px] font-semibold text-[#c7d3d6]">
-								{item.recordId}
-							</span>
-							<span className="text-[11px] text-[#7c929a]">· {item.field}</span>
-						</div>
-						<p className="mt-1.5 font-mono text-[11px] leading-relaxed text-[#9cb0b7]">
-							{item.excerpt}
-						</p>
-					</div>
-				))}
-			</div>
+		<div {...bindSource?.()}>
+			<EvidenceListInner title={props.title} items={props.items} />
 		</div>
 	),
 })

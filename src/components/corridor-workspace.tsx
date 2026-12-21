@@ -879,7 +879,9 @@ export function CorridorWorkspace({
 				void refreshHistory()
 			} else {
 				const payload = await response.json().catch(() => null) as { error?: string } | null
-				setReviewActionError(payload?.error || `Review action failed (${response.status}).`)
+				const message = payload?.error || `Review action failed (${response.status}).`
+				setReviewActionError(message)
+				throw new Error(message)
 			}
 		},
 		[refreshHistory],
@@ -1338,6 +1340,11 @@ export function CorridorWorkspace({
 							caseOrder={caseOrder}
 							activeCaseId={activeCaseId}
 							onResolveBreakpoint={resolveBreakpoint}
+							onOpenInspector={(caseId, tab) => {
+								setModalTab(tab ?? "ledger")
+								setModalCaseId(caseId)
+							}}
+							onOpenVault={() => navigateToView("vault")}
 						/>
 					)}
 

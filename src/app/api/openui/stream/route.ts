@@ -378,6 +378,7 @@ Rules:
 - For same-currency pairs (e.g., EUR -> EUR), spreadBps MUST be 0.
 - Choose a layout that fits the exact user question instead of repeating one fixed order (for example: lead with AuditGrid(2), CorridorBarChart, FxSpreadCard, FeeAuditTable, or VerdictBanner depending on what matters most for the question).
 - You do NOT need to include every component on every answer. Only include the components that directly answer the user's question.
+- Whenever the verdict is REVIEW REQUIRED or any violation/discrepancy is found, ALWAYS include a SettlementGateCard so the reviewer can immediately Approve, Reject & Open Dispute, or Hold right on screen.
 - Every string must be valid double-quoted JSON string syntax. Every statement goes on its own line.`
 
 const TYPICAL_CHAT_SYSTEM_PROMPT = `You are a helpful cross-border payment reconciliation assistant.

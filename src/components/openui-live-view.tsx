@@ -27,6 +27,8 @@ interface OpenUILiveViewProps {
 		decision: "approve" | "reject" | "stop",
 		reason?: string,
 	) => Promise<void> | void
+	onOpenInspector?: (caseId: string, tab?: "ledger" | "technical" | "letter" | "preview" | "trace") => void
+	onOpenVault?: () => void
 }
 
 type ViewMode = "ui" | "raw" | "source"
@@ -99,6 +101,8 @@ export function OpenUILiveView({
 	caseOrder,
 	activeCaseId,
 	onResolveBreakpoint,
+	onOpenInspector,
+	onOpenVault,
 }: OpenUILiveViewProps) {
 	const hydratedRef = useRef(false)
 
@@ -313,6 +317,46 @@ export function OpenUILiveView({
 			const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
 			const params = (event.params ?? {}) as Record<string, unknown>
 
+			if (event.type === "open_review") {
+				const caseId = String(params.caseId ?? resolvedCaseId ?? "")
+				if (caseId && onOpenInspector && casesMap[caseId]) {
+					onOpenInspector(caseId, "ledger")
+				} else if (caseId && onOpenInspector) {
+					onOpenInspector(caseId, "technical")
+				}
+				setActionLog((prev) => [
+					{
+						id,
+						ts,
+						status: "info",
+						message: `Opened full review inspector for ${caseId}`,
+					},
+					...prev.slice(0, 4),
+				])
+				return
+			}
+
+			if (event.type === "open_evidence") {
+				const targetCase = resolvedCaseId || selectedCaseId || activeCaseId || ""
+				const sourceType = String(params.sourceType ?? "source")
+				const recordId = String(params.recordId ?? "")
+				if (targetCase && onOpenInspector && casesMap[targetCase]) {
+					onOpenInspector(targetCase, "preview")
+				} else if (onOpenVault) {
+					onOpenVault()
+				}
+				setActionLog((prev) => [
+					{
+						id,
+						ts,
+						status: "info",
+						message: `Opened source evidence ${sourceType.toUpperCase()} (${recordId}) in preview inspector`,
+					},
+					...prev.slice(0, 4),
+				])
+				return
+			}
+
 			if (event.type === "flag_fee") {
 				const isFlagged = Boolean(params.flagged)
 				try {
@@ -378,7 +422,7 @@ export function OpenUILiveView({
 				...prev.slice(0, 4),
 			])
 		},
-		[casesMap, onResolveBreakpoint, resolvedCaseId],
+		[activeCaseId, casesMap, onOpenInspector, onOpenVault, onResolveBreakpoint, resolvedCaseId, selectedCaseId],
 	)
 
 	const seenIds = new Set<string>()
