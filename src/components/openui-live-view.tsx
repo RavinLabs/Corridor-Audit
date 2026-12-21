@@ -100,33 +100,48 @@ export function OpenUILiveView({
 	activeCaseId,
 	onResolveBreakpoint,
 }: OpenUILiveViewProps) {
-	const initialCacheRef = useRef<CachedOpenUIState | null>(null)
-	if (initialCacheRef.current === null && typeof window !== "undefined") {
-		initialCacheRef.current = readCachedState()
-	}
-	const cached = initialCacheRef.current
+	const hydratedRef = useRef(false)
 
-	const [prompt, setPrompt] = useState(cached?.prompt ?? QUICK_PROMPTS[0].prompt)
-	const [selectedCaseId, setSelectedCaseId] = useState<string>(cached?.selectedCaseId ?? activeCaseId ?? "")
-	const [viewMode, setViewMode] = useState<ViewMode>(cached?.viewMode ?? "ui")
-	const [openuiResponse, setOpenuiResponse] = useState<string>(cached?.openuiResponse ?? "")
-	const [thinkingText, setThinkingText] = useState<string>(cached?.thinkingText ?? "")
-	const [showThinking, setShowThinking] = useState<boolean>(cached?.showThinking ?? false)
-	const [rawText, setRawText] = useState<string>(cached?.rawText ?? "")
-	const [chatLiveStreamed, setChatLiveStreamed] = useState<boolean>(cached?.chatLiveStreamed ?? false)
+	const [prompt, setPrompt] = useState(QUICK_PROMPTS[0].prompt)
+	const [selectedCaseId, setSelectedCaseId] = useState<string>(activeCaseId ?? "")
+	const [viewMode, setViewMode] = useState<ViewMode>("ui")
+	const [openuiResponse, setOpenuiResponse] = useState<string>("")
+	const [thinkingText, setThinkingText] = useState<string>("")
+	const [showThinking, setShowThinking] = useState<boolean>(false)
+	const [rawText, setRawText] = useState<string>("")
+	const [chatLiveStreamed, setChatLiveStreamed] = useState<boolean>(false)
 	const thinkingEndRef = useRef<HTMLDivElement | null>(null)
-	const [resolvedCaseId, setResolvedCaseId] = useState<string>(cached?.resolvedCaseId ?? "")
+	const [resolvedCaseId, setResolvedCaseId] = useState<string>("")
 	const [isStreaming, setIsStreaming] = useState(false)
 	const [burning, setBurning] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [actionLog, setActionLog] = useState<
 		Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>
-	>(cached?.actionLog ?? [])
-	const [flaggedCount, setFlaggedCount] = useState(cached?.flaggedCount ?? 0)
+	>([])
+	const [flaggedCount, setFlaggedCount] = useState(0)
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
 
 	useEffect(() => {
+		const saved = readCachedState()
+		if (saved) {
+			if (saved.prompt) setPrompt(saved.prompt)
+			setSelectedCaseId(saved.selectedCaseId ?? "")
+			setResolvedCaseId(saved.resolvedCaseId ?? "")
+			setViewMode(saved.viewMode ?? "ui")
+			setOpenuiResponse(saved.openuiResponse ?? "")
+			setThinkingText(saved.thinkingText ?? "")
+			setShowThinking(Boolean(saved.showThinking))
+			setRawText(saved.rawText ?? "")
+			setChatLiveStreamed(Boolean(saved.chatLiveStreamed))
+			setFlaggedCount(saved.flaggedCount ?? 0)
+			setActionLog(Array.isArray(saved.actionLog) ? saved.actionLog : [])
+		}
+		hydratedRef.current = true
+	}, [])
+
+	useEffect(() => {
+		if (!hydratedRef.current) return
 		writeCachedState({
 			prompt,
 			selectedCaseId,
