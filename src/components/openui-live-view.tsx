@@ -14,6 +14,7 @@ import {
 import { Renderer, type ActionEvent } from "@openuidev/react-lang"
 import { corridorOpenUILibrary } from "@/lib/openui-corridor"
 import { SelectBox } from "@/components/ui/select-box"
+import { MarkdownContent } from "@/components/markdown-content"
 import { cn } from "@/lib/utils"
 import type { CaseStreamEntry } from "./corridor-types"
 
@@ -530,8 +531,12 @@ export function OpenUILiveView({
 								Burn this into OpenUI
 							</button>
 						</div>
-						<div className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-[#e6dac4]">
-							{rawText || "Run a prompt to compare raw text vs. streaming OpenUI."}
+						<div className="text-sm leading-relaxed text-[#e6dac4]">
+							{rawText ? (
+								<MarkdownContent markdown={rawText} />
+							) : (
+								"Run a prompt to compare raw text vs. streaming OpenUI."
+							)}
 						</div>
 					</div>
 				)}
