@@ -26,10 +26,12 @@ export async function POST(request: Request) {
 		}
 
 		const user = getCorridorDb().authenticateOrRegisterLocalUser(parsed.data)
+		const reqUrl = new URL(request.url)
+		const isHttps = reqUrl.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https"
 		const response = NextResponse.json({ ok: true, user }, { status: 200 })
 		response.cookies.set("ca_local_user", user.id, {
 			httpOnly: true,
-			secure: process.env.NODE_ENV === "production",
+			secure: isHttps,
 			sameSite: "lax",
 			path: "/",
 			maxAge: 60 * 60 * 24 * 7,
