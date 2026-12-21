@@ -375,8 +375,10 @@ Available components (strict positional arguments, exact types):
 
 Rules:
 - Use only the facts provided in the JSON context. Never invent numbers.
-- For same-currency pairs (e.g., EUR → EUR), spreadBps MUST be 0.
-- Pick the best components for the user's question (e.g. include CorridorBarChart for comparisons, FxSpreadCard for FX questions, SettlementGateCard for approval/decision questions).
+- For same-currency pairs (e.g., EUR -> EUR), spreadBps MUST be 0.
+- Choose a layout that fits the exact user question instead of repeating one fixed order (for example: lead with AuditGrid(2), CorridorBarChart, FxSpreadCard, FeeAuditTable, or VerdictBanner depending on what matters most for the question).
+- You do NOT need to include every component on every answer. Only include the components that directly answer the user's question.
+- Keep internal reasoning brief and concise, then immediately emit the OpenUI Lang program.
 - Every string must be valid double-quoted JSON string syntax. Every statement goes on its own line.`
 
 const TYPICAL_CHAT_SYSTEM_PROMPT = `You are a helpful cross-border payment reconciliation assistant.
@@ -392,7 +394,7 @@ async function streamFromLiveLLM(
 	signal: AbortSignal,
 ): Promise<string> {
 	const timeoutController = new AbortController()
-	const timer = setTimeout(() => timeoutController.abort(), 18_000)
+	const timer = setTimeout(() => timeoutController.abort(), 45_000)
 	const combinedSignal = AbortSignal.any([signal, timeoutController.signal])
 
 	const messages = [
@@ -418,7 +420,7 @@ async function streamFromLiveLLM(
 				body: JSON.stringify({
 					systemInstruction: { parts: [{ text: systemPrompt }] },
 					contents: [{ role: "user", parts: [{ text: messages[1].content }] }],
-					generationConfig: { temperature: 0.2, maxOutputTokens: 1600 },
+					generationConfig: { temperature: 0.4, maxOutputTokens: 4000 },
 				}),
 				signal: combinedSignal,
 			})
@@ -470,8 +472,8 @@ async function streamFromLiveLLM(
 				},
 				body: JSON.stringify({
 					model: config.modelName,
-					max_tokens: 1600,
-					temperature: 0.2,
+					max_tokens: 4000,
+					temperature: 0.4,
 					stream: true,
 					system: systemPrompt,
 					messages: [{ role: "user", content: messages[1].content }],
@@ -525,8 +527,8 @@ async function streamFromLiveLLM(
 			body: JSON.stringify({
 				model: config.modelName,
 				messages,
-				temperature: 0.2,
-				max_tokens: 1600,
+				temperature: 0.4,
+				max_tokens: 4000,
 				stream: true,
 			}),
 			signal: combinedSignal,
@@ -727,6 +729,10 @@ export async function POST(request: Request) {
 			}
 
 			if (usedFallback) {
+				send({
+					type: "thinking",
+					text: `\n[Fallback triggered: ${fallbackReason}. Streaming built-in OpenUI layout.]\n`,
+				})
 				send({
 					type: "engine",
 					engine: "fallback-synthesizer",
