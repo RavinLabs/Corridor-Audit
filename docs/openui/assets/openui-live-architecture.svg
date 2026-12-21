@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420" font-family="Inter, Segoe UI, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070c11"/>
+      <stop offset="100%" stop-color="#0d1720"/>
+    </linearGradient>
+    <linearGradient id="tealGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0d2725"/>
+      <stop offset="100%" stop-color="#123833"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#261c0f"/>
+      <stop offset="100%" stop-color="#342613"/>
+    </linearGradient>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#75e4c7"/>
+    </marker>
+    <marker id="arrowAmber" markerWidth="10" markerHeight="10" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#f0c77f"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1120" height="420" rx="18" fill="url(#bg)" stroke="#1c2a33" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="36" y="42" fill="#75e4c7" font-size="11" font-weight="700" letter-spacing="1.6">CORRIDORAUDIT x OPENUI LANG</text>
+  <text x="36" y="68" fill="#ffffff" font-size="22" font-weight="800">OpenUI Live Streaming Architecture</text>
+  <text x="36" y="88" fill="#8fa4ac" font-size="12">Zero-fallback live LLM generation streaming OpenUI Lang into interactive reconciliation components</text>
+
+  <!-- Node 1: Operator -->
+  <rect x="36" y="138" width="168" height="126" rx="12" fill="#0d141b" stroke="#2a3f4c" stroke-width="1.5"/>
+  <rect x="52" y="154" width="68" height="20" rx="6" fill="#0d2725" stroke="#225b51"/>
+  <text x="86" y="168" fill="#75e4c7" font-size="9.5" font-weight="700" text-anchor="middle">INPUT</text>
+  <text x="52" y="196" fill="#ffffff" font-size="14" font-weight="700">Operator Query</text>
+  <text x="52" y="216" fill="#9cb0b7" font-size="11">Audit Case / FX Spread</text>
+  <text x="52" y="232" fill="#9cb0b7" font-size="11">Compare / Approvals</text>
+  <text x="52" y="248" fill="#75e4c7" font-size="10.5" font-family="Consolas, monospace">SelectBox (framer-motion)</text>
+
+  <!-- Node 2: API Route -->
+  <rect x="252" y="118" width="194" height="166" rx="12" fill="#0d141b" stroke="#2a3f4c" stroke-width="1.5"/>
+  <rect x="268" y="134" width="90" height="20" rx="6" fill="#14232e" stroke="#2a414e"/>
+  <text x="313" y="148" fill="#c7d3d6" font-size="9.5" font-weight="700" text-anchor="middle">NDJSON SSE</text>
+  <text x="268" y="176" fill="#ffffff" font-size="14" font-weight="700">/api/openui/stream</text>
+  <text x="268" y="196" fill="#9cb0b7" font-size="11">1. Load live cases or demo</text>
+  <text x="268" y="213" fill="#9cb0b7" font-size="11">2. Smart case auto-pick</text>
+  <text x="268" y="230" fill="#9cb0b7" font-size="11">3. OpenUI Lang / Chat prompt</text>
+  <text x="268" y="247" fill="#9cb0b7" font-size="11">4. Strip fences + flush buf</text>
+  <text x="268" y="266" fill="#f0c77f" font-size="10" font-family="Consolas, monospace">RBAC: viewer · zero fallback</text>
+
+  <!-- Node 3: Live LLM -->
+  <rect x="494" y="118" width="196" height="166" rx="12" fill="url(#amberGrad)" stroke="#674b23" stroke-width="1.5"/>
+  <rect x="510" y="134" width="84" height="20" rx="6" fill="#3b2c17" stroke="#674b23"/>
+  <text x="552" y="148" fill="#f0c77f" font-size="9.5" font-weight="700" text-anchor="middle">LIVE LLM</text>
+  <text x="510" y="176" fill="#ffffff" font-size="14" font-weight="700">Dynamic Provider</text>
+  <text x="510" y="196" fill="#e6dac4" font-size="11">NVIDIA · OpenAI · Gemini</text>
+  <text x="510" y="213" fill="#e6dac4" font-size="11">Groq · OpenRouter</text>
+  <text x="510" y="230" fill="#e6dac4" font-size="11">Anthropic · Ollama</text>
+  <text x="510" y="252" fill="#f0c77f" font-size="10.5" font-family="Consolas, monospace">thinking + content deltas</text>
+  <text x="510" y="268" fill="#d4bf9d" font-size="10">No timeout / no token cap</text>
+
+  <!-- Node 4: OpenUI Renderer -->
+  <rect x="738" y="118" width="182" height="166" rx="12" fill="url(#tealGrad)" stroke="#225b51" stroke-width="1.5"/>
+  <rect x="754" y="134" width="94" height="20" rx="6" fill="#081b19" stroke="#225b51"/>
+  <text x="801" y="148" fill="#75e4c7" font-size="9.5" font-weight="700" text-anchor="middle">OPENUI LANG</text>
+  <text x="754" y="176" fill="#ffffff" font-size="14" font-weight="700">&lt;Renderer /&gt;</text>
+  <text x="754" y="196" fill="#c9e6df" font-size="11">VerdictBanner · MetricTile</text>
+  <text x="754" y="213" fill="#c9e6df" font-size="11">FxSpreadCard · BarChart</text>
+  <text x="754" y="230" fill="#c9e6df" font-size="11">FeeAuditTable · Evidence</text>
+  <text x="754" y="247" fill="#c9e6df" font-size="11">SettlementGateCard</text>
+  <text x="754" y="266" fill="#75e4c7" font-size="10" font-family="Consolas, monospace">@openuidev/react-lang</text>
+
+  <!-- Node 5: Actions -->
+  <rect x="960" y="138" width="126" height="126" rx="12" fill="#0d141b" stroke="#2a3f4c" stroke-width="1.5"/>
+  <rect x="974" y="154" width="66" height="20" rx="6" fill="#0d2725" stroke="#225b51"/>
+  <text x="1007" y="168" fill="#75e4c7" font-size="9.5" font-weight="700" text-anchor="middle">ACTION</text>
+  <text x="974" y="196" fill="#ffffff" font-size="13" font-weight="700">onAction</text>
+  <text x="974" y="216" fill="#9cb0b7" font-size="10.5">Case Inspector</text>
+  <text x="974" y="232" fill="#9cb0b7" font-size="10.5">Source Preview</text>
+  <text x="974" y="248" fill="#9cb0b7" font-size="10.5">Fee Flags / Gate</text>
+
+  <!-- Bottom Strip: Persistence & Themes -->
+  <rect x="252" y="324" width="668" height="62" rx="12" fill="#0a1118" stroke="#1c2a33" stroke-width="1.2"/>
+  <text x="276" y="350" fill="#75e4c7" font-size="11" font-weight="700">PERSISTENCE &amp; UX LAYER</text>
+  <text x="276" y="370" fill="#9cb0b7" font-size="11.5">sessionStorage state restore (SSR-safe)  ·  Reasoning trace panel  ·  Typical Chat vs Live UI burn toggle  ·  Dark &amp; Light themes</text>
+
+  <!-- Arrows -->
+  <line x1="204" y1="201" x2="246" y2="201" stroke="#75e4c7" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="446" y1="201" x2="488" y2="201" stroke="#f0c77f" stroke-width="2" marker-end="url(#arrowAmber)"/>
+  <line x1="690" y1="201" x2="732" y2="201" stroke="#75e4c7" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="920" y1="201" x2="954" y2="201" stroke="#75e4c7" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Vertical subtle connectors -->
+  <line x1="349" y1="284" x2="349" y2="324" stroke="#2a3f4c" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <line x1="829" y1="284" x2="829" y2="324" stroke="#2a3f4c" stroke-width="1.2" stroke-dasharray="4 4"/>
+</svg>

@@ -44,7 +44,8 @@ flowchart TB
 
 | Document | Scope |
 | :--- | :--- |
-| **[API Endpoints Reference](./api-reference.md)** | All 33 `/api/*` route files, HTTP methods, RBAC roles, request/response contracts, and `?format=pdf\|csv\|txt\|json&preview=1` |
+| **[OpenUI Lang Integration](../openui/README.md)** | Live LLM OpenUI Lang streaming architecture, 10-component library, `POST /api/openui/stream` NDJSON protocol, thinking deltas, clickable actions, and SVG/Mermaid diagrams |
+| **[API Endpoints Reference](./api-reference.md)** | All `/api/*` route files (including `/api/openui/stream`), HTTP methods, RBAC roles, request/response contracts, and `?format=pdf\|csv\|txt\|json&preview=1` |
 | **[Database Schema & Vault](./database-schema.md)** | All 22 SQLite tables (including `case_sequences`, `case_checkpoints`, and `case_trajectory_events`), columns, foreign keys, leases, WAL backup, and AES-256-GCM encryption boundaries |
 | **[Dynamic Execution Layer](./execution-layer.md)** | Phase 0 Lead-LLM `delegate_subagents`, Phase 1 parallel subagents, Phase 2 `specialist.ready` barrier, `rerun_specialist_agent`, rate-limit pause checkpoints, and `LiveRunConsole` / `AgentTraceTree` SSE rendering |
 | **[Codebase Module Map](./module-map.md)** | Complete file-by-file map of `src/core/`, `src/runtime/`, `src/components/`, `src/operations/`, and `tests/` |

@@ -50,6 +50,9 @@
 | `src/components/raw-vault-view.tsx` | Raw Data Vault browser with SHA-256 inspection, raw download, and reprocess triggers. |
 | `src/components/integrations-panel.tsx` | OAuth2 / API token connector cards and manual sync controls. |
 | `src/components/settings-view.tsx` & `provider-settings-modal.tsx` | Workspace tax/threshold/team settings + LLM provider key, `/models` discovery, and custom display label config (automatically waking `paused_rate_limit` cases on save). |
+| `src/lib/openui-corridor.tsx` | Custom **OpenUI Lang** component library (`@openuidev/react-lang@1.3.1` + `zod/v4`): 10 components (`AuditStack`, `AuditGrid`, `VerdictBanner`, `MetricTile`, `FxSpreadCard`, `FeeAuditTable`, `EvidenceList`, `CorridorBarChart`, `SettlementGateCard`, `CalloutNote`). See [`docs/openui/component-library.md`](../openui/component-library.md). |
+| `src/components/openui-live-view.tsx` | **`OpenUI Live`** workbench view (`/workspace/openui-live`): live LLM streaming, real-time Reasoning trace panel, **`Typical Chat`** vs **`Live UI`** burn comparison, `OpenUI Lang` source tab, SSR-safe `sessionStorage` persistence, and interactive `onAction` routing to `CaseInspectorModal`, Raw Data Vault, and breakpoint resolution. |
+| `src/components/ui/select-box.tsx` | Rounded-square custom dropdown with `framer-motion` spring animation, staggered options, and click-outside/`Esc` dismissal. |
 | `src/components/workbench-terminal.tsx` | Bottom terminal & Mozaik runtime console drawer. |
 
 ---
