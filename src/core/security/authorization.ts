@@ -37,7 +37,16 @@ export async function authorizeCorridorRequest(
 		let originMatches = true
 		if (origin) {
 			try {
-				originMatches = new URL(origin).origin === getCorridorPublicOrigin(request)
+				const originUrl = new URL(origin)
+				const expectedUrl = new URL(getCorridorPublicOrigin(request))
+				const isLoopback = (h: string) => h === "localhost" || h === "127.0.0.1" || h === "[::1]"
+				originMatches =
+					originUrl.origin === expectedUrl.origin ||
+					(originUrl.protocol === "http:" &&
+						expectedUrl.protocol === "http:" &&
+						originUrl.port === expectedUrl.port &&
+						isLoopback(originUrl.hostname) &&
+						isLoopback(expectedUrl.hostname))
 			} catch {
 				originMatches = false
 			}
