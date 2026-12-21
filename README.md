@@ -3,15 +3,64 @@
 </p>
 
 <p align="center">
-  <strong>Cross-Border Settlement, FX Spread &amp; Hidden-Fee Forensics powered by Concurrent Mozaik Agents</strong>
+  <strong>Cross-Border Settlement, FX Spread &amp; Hidden-Fee Forensics powered by Concurrent Mozaik Agents &amp; Live OpenUI Lang</strong>
 </p>
 
 <p align="center">
-  <a href="https://build.jigjoy.ai/">JigJoy Black Friday AI Hackathon</a> ·
-  Built on <code>@mozaik-ai/core@6.0.0</code> ·
+  <a href="https://www.burnthechat.com/">Burn The Chat (OpenUI Buildathon) · Application Track</a> ·
+  Built on <code>@openuidev/react-lang@1.3.1</code> &amp; <code>@mozaik-ai/core@6.0.0</code> ·
   Integer Minor-Unit Calculations ·
   ECB Reference-Rate Comparison
 </p>
+
+---
+
+## Burn The Chat: OpenUI Lang Integration
+
+> **Stop reading payment audit essays. Answer with live, clickable UI.**
+
+CorridorAudit pairs its **5 concurrent Mozaik reconciliation agents** with a native **`@openuidev/react-lang`** streaming surface (**`OpenUI Live`** at `/workspace/openui-live`). Every reconciliation question is answered by your live configured LLM generating **OpenUI Lang** on the fly, rendering interactive React components while streaming.
+
+```mermaid
+flowchart LR
+    U["Operator Question\n(Audit / FX / Compare / Approvals)"] --> API["/api/openui/stream\n(NDJSON SSE)"]
+    DB["CorridorAudit Cases\n(MT103 · CAMT.053 · CSV · Invoice)"] --> API
+    API --> LLM["Live LLM Provider\n(NVIDIA · OpenAI · Gemini · Groq\nOpenRouter · Anthropic · Ollama)"]
+    LLM -- "Thinking deltas" --> THINK["Reasoning Trace Panel\n(Real-time collapsible stream)"]
+    LLM -- "OpenUI Lang stream" --> R["@openuidev/react-lang\n<Renderer isStreaming />"]
+    R --> UI["Interactive Reconciliation UI\nVerdict · FX Bar · Fee Table\nClickable Evidence · Approval Gate"]
+    UI -- "onAction" --> ACT["CaseInspectorModal · Fee Flags\n/api/breakpoints/[caseId]/resolve"]
+```
+
+### Custom OpenUI Lang Component Library ([`src/lib/openui-corridor.tsx`](./src/lib/openui-corridor.tsx))
+
+| Component | Purpose | Interactive Actions |
+| :--- | :--- | :--- |
+| **`AuditStack` / `AuditGrid`** | Responsive layout containers composed dynamically by the LLM | Supports nested OpenUI Lang trees |
+| **`VerdictBanner`** | Headline case verdict (`REVIEW REQUIRED`, `OUR FEE VIOLATION`, `PASS`) + leakage KPI | Clickable case ID & verdict badge open the full **`CaseInspectorModal`** |
+| **`MetricTile`** | Crisp KPI cards for invoiced, settled, charge bearer, and exceptions | Tone-aware dark & light themes |
+| **`FxSpreadCard`** | Visual mid-market vs. applied rate bar (`0 bps` on same-currency pairs) | Shows threshold marker & hidden spread cost |
+| **`FeeAuditTable`** | Expected vs. charged fee breakdown table | Click **`Flag`** on any row to mark for dispute (`flag_fee` action) |
+| **`EvidenceList`** | Source-linked citations (`INVOICE`, `PLATFORM_CSV`, `MT103`, `CAMT053`) | Click any card to open source preview inspector or Raw Data Vault |
+| **`CorridorBarChart`** | Ranked cross-corridor leakage comparison chart | Generated dynamically on multi-corridor questions |
+| **`SettlementGateCard`** | Human-in-the-loop approval gate with audit note input | One-click **Approve / Reject & Open Dispute / Hold** (`resolve_breakpoint`) |
+| **`CalloutNote`** | Concise rationale and recommended next steps | Tone-styled callout card |
+
+### Key OpenUI Live Capabilities
+- **100% live LLM generation (zero fallback templates):** Streams directly from your configured provider (`NVIDIA`, `OpenAI`, `Gemini`, `Groq`, `OpenRouter`, `Anthropic`, or local `Ollama`) with **real-time thinking/reasoning deltas**.
+- **Typical Chat vs. Live UI comparison:** Switch to **`Typical Chat`** to stream a real plain-text answer from the same LLM on the same case data, then click **`Burn this into OpenUI`**.
+- **OpenUI Lang source tab:** Inspect the exact live OpenUI Lang program emitted by the model.
+- **Session state persistence:** Switching tabs or refreshing restores your prompt, reasoning trace, rendered UI, flagged count, and action log via `sessionStorage` (SSR-safe hydration).
+- **Full Dark & Light themes** with smooth `framer-motion` transitions on the rounded-square case selector dropdown.
+
+### Quickstart (OpenUI Live)
+```bash
+git clone https://github.com/RavinLabs/Corridor-Audit.git
+cd Corridor-Audit
+npm install
+npm run build && npm run start
+```
+Open **`http://127.0.0.1:1254/workspace/openui-live`** (and configure any LLM API key in **Settings > Providers**).
 
 ---
 
