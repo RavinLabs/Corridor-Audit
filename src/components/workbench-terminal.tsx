@@ -33,12 +33,14 @@ interface WorkbenchTerminalProps {
 	onHeightChange: (height: number) => void
 	onClose: () => void
 	onGateChange: (mode: "risk_only" | "step_tool") => void
-	activeTab?: "terminal" | "trace" | "queue"
-	onTabChange?: (tab: "terminal" | "trace" | "queue") => void
+	activeTab?: "terminal" | "trace" | "queue" | "action-log"
+	onTabChange?: (tab: "terminal" | "trace" | "queue" | "action-log") => void
 	traceCount?: number
 	traceContent?: ReactNode
 	queueCount?: number
 	queueContent?: ReactNode
+	actionLogCount?: number
+	actionLogContent?: ReactNode
 }
 
 function stamp(date = new Date()): string {
@@ -58,6 +60,8 @@ export function WorkbenchTerminal({
 	traceContent,
 	queueCount = 0,
 	queueContent,
+	actionLogCount = 0,
+	actionLogContent,
 }: WorkbenchTerminalProps) {
 	const [lines, setLines] = useState<ConsoleLine[]>([
 		{ id: "welcome", tone: "output", text: "CorridorAudit application console. Type `help` for runtime commands.", time: "--:--:--" },
@@ -133,58 +137,57 @@ export function WorkbenchTerminal({
 	return (
 		<section
 			aria-label="Integrated application terminal"
-			className={cn("relative flex shrink-0 flex-col rounded-xl border border-[#32454d] bg-[#11151b] text-[#c7d3d6] overflow-hidden", !open && "h-9")}
+			className={cn("relative flex shrink-0 flex-col rounded-xl border border-[#32454d] bg-[#11151b] text-[#c7d3d6] overflow-hidden", !open && "h-12")}
 			style={{
 				...(open ? { height } : {}),
 				transition: isDragging ? "none" : "height 220ms cubic-bezier(0.4, 0, 0.2, 1), opacity 180ms ease",
 			}}
 		>
-			{open && (
-				<div
-					role="separator"
-					aria-orientation="horizontal"
-					aria-label="Resize panel"
-					title="Drag to resize"
-					className="group absolute inset-x-0 top-0 z-20 flex h-2.5 cursor-row-resize touch-none select-none items-center justify-center hover:bg-emerald-500/15"
-					onPointerDown={(event) => {
-						event.preventDefault()
-						const startY = event.clientY
-						const startHeight = height
-						const maxH = Math.max(360, Math.round(window.innerHeight * 0.78))
-						setIsDragging(true)
-						document.body.style.userSelect = "none"
-						document.body.style.cursor = "row-resize"
-						let rafId = 0
-						let pendingHeight = startHeight
-						const flush = () => {
-							rafId = 0
+			<div
+				role="separator"
+				aria-orientation="horizontal"
+				aria-label="Resize panel"
+				title="Drag up or down to resize; drag while collapsed to open"
+				className="group relative z-20 flex h-3 shrink-0 cursor-row-resize touch-none select-none items-center justify-center border-b border-[#1c2a33] bg-[#101820] hover:bg-emerald-500/15"
+				onPointerDown={(event) => {
+					event.preventDefault()
+					const startY = event.clientY
+					const startHeight = open ? height : 48
+					if (!open) onClose()
+					const maxH = Math.max(360, Math.round(window.innerHeight * 0.78))
+					setIsDragging(true)
+					document.body.style.userSelect = "none"
+					document.body.style.cursor = "row-resize"
+					let rafId = 0
+					let pendingHeight = startHeight
+					const flush = () => {
+						rafId = 0
+						onHeightChange(pendingHeight)
+					}
+					const move = (moveEvent: PointerEvent) => {
+						pendingHeight = Math.max(120, Math.min(maxH, Math.round(startHeight + startY - moveEvent.clientY)))
+						if (!rafId) rafId = window.requestAnimationFrame(flush)
+					}
+					const stop = () => {
+						if (rafId) {
+							window.cancelAnimationFrame(rafId)
 							onHeightChange(pendingHeight)
 						}
-						const move = (moveEvent: PointerEvent) => {
-							pendingHeight = Math.max(120, Math.min(maxH, Math.round(startHeight + startY - moveEvent.clientY)))
-							if (!rafId) rafId = window.requestAnimationFrame(flush)
-						}
-						const stop = () => {
-							if (rafId) {
-								window.cancelAnimationFrame(rafId)
-								onHeightChange(pendingHeight)
-							}
-							setIsDragging(false)
-							document.body.style.userSelect = ""
-							document.body.style.cursor = ""
-							window.removeEventListener("pointermove", move)
-							window.removeEventListener("pointerup", stop)
-							window.removeEventListener("pointercancel", stop)
-						}
-						window.addEventListener("pointermove", move)
-						window.addEventListener("pointerup", stop)
-						window.addEventListener("pointercancel", stop)
-					}}
-				>
-					<span className="h-0.5 w-10 rounded-full bg-[#32454d] transition-colors group-hover:bg-emerald-500" />
-				</div>
-			)}
-			<header className="flex h-9 shrink-0 items-center justify-between border-b border-[#1c2a33] px-3">
+						setIsDragging(false)
+						document.body.style.userSelect = ""
+						document.body.style.cursor = ""
+						window.removeEventListener("pointermove", move)
+						window.removeEventListener("pointerup", stop)
+						window.removeEventListener("pointercancel", stop)
+					}
+					window.addEventListener("pointermove", move)
+					window.addEventListener("pointerup", stop)
+					window.addEventListener("pointercancel", stop)
+				}}
+			>
+				<span className="h-1 w-16 rounded-full bg-[#55757a] transition-colors group-hover:bg-emerald-400" />
+			</div>
+			<header className="sticky top-0 z-10 flex h-9 shrink-0 items-center justify-between border-b border-[#1c2a33] bg-[#11151b] px-3">
 				<div className="flex h-full items-center gap-2 text-[11px] font-semibold uppercase tracking-wide">
 					<button
 						type="button"
@@ -202,6 +205,10 @@ export function WorkbenchTerminal({
 					>
 						<TerminalSquare className="h-3 w-3" />
 						Terminal
+					</button>
+					<button type="button" onClick={() => { if (!open) onClose(); onTabChange?.("action-log") }} className={cn("inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition-colors", activeTab === "action-log" ? "bg-[#0d2725] text-[#75e4c7]" : "text-[#81949a] hover:bg-[#101820] hover:text-[#e3edef]")}>
+						<Activity className="h-3 w-3" /> Action Log
+						<span className="rounded-full bg-[#12222c] px-1.5 font-mono text-[9px] text-[#62e1c3]">{actionLogCount}</span>
 					</button>
 					<button
 						type="button"
@@ -250,6 +257,8 @@ export function WorkbenchTerminal({
 							? "Run trace · live agent signals"
 							: activeTab === "queue"
 								? "Case queue · ingested & active runs"
+								: activeTab === "action-log"
+									? "OpenUI · recent actions"
 								: "Terminal · app commands"}
 					</span>
 				</div>
@@ -265,18 +274,19 @@ export function WorkbenchTerminal({
 				</div>
 			</header>
 			{open && activeTab === "trace" && (
-				<div className="min-h-0 flex-1 overflow-hidden p-2">
+				<div className="queue-surface min-h-0 flex-1 overflow-hidden p-2">
 					{traceContent}
 				</div>
 			)}
 			{open && activeTab === "queue" && (
-				<div className="min-h-0 flex-1 overflow-y-auto">
+				<div className="queue-surface min-h-0 flex-1 overflow-y-auto">
 					{queueContent}
 				</div>
 			)}
+			{open && activeTab === "action-log" && <div className="queue-surface min-h-0 flex-1 overflow-y-auto p-2">{actionLogContent}</div>}
 			{open && activeTab === "terminal" && (
 				<>
-				<div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[11px] leading-5" onClick={() => inputRef.current?.focus()}>
+				<div ref={scrollRef} className="queue-surface min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[11px] leading-5" onClick={() => inputRef.current?.focus()}>
 					{lines.map((line) => (
 						<div key={line.id} className={cn("grid grid-cols-[58px_minmax(0,1fr)] gap-2", line.tone === "input" ? "text-emerald-300" : line.tone === "error" ? "text-rose-300" : line.tone === "runtime" ? "text-sky-200" : "text-[#bccacd]")}>
 							<span className={cn("select-none pt-0.5", line.tone === "runtime" ? "text-[#6f9fb5]" : "text-[#82949b]")}>{line.time}</span>
