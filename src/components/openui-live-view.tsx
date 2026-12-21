@@ -67,7 +67,10 @@ export function OpenUILiveView({
 	const [selectedCaseId, setSelectedCaseId] = useState<string>(activeCaseId ?? "")
 	const [viewMode, setViewMode] = useState<ViewMode>("ui")
 	const [openuiResponse, setOpenuiResponse] = useState<string>("")
+	const [thinkingText, setThinkingText] = useState<string>("")
+	const [showThinking, setShowThinking] = useState<boolean>(true)
 	const [rawText, setRawText] = useState<string>("")
+	const thinkingEndRef = useRef<HTMLDivElement | null>(null)
 	const [resolvedCaseId, setResolvedCaseId] = useState<string>("")
 	const [isStreaming, setIsStreaming] = useState(false)
 	const [burning, setBurning] = useState(false)
@@ -78,6 +81,16 @@ export function OpenUILiveView({
 	const [flaggedCount, setFlaggedCount] = useState(0)
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
+
+	useEffect(() => {
+		let cancelled = false
+		void fetch("/api/openui/fee-flags", { cache: "no-store" }).then(async (response) => {
+			if (!response.ok) return
+			const payload = await response.json() as { flags?: unknown[] }
+			if (!cancelled) setFlaggedCount(payload.flags?.length ?? 0)
+		}).catch(() => undefined)
+		return () => { cancelled = true }
+	}, [])
 
 	const runStream = useCallback(
 		async (
@@ -92,6 +105,8 @@ export function OpenUILiveView({
 			setError(null)
 			setIsStreaming(true)
 			setOpenuiResponse("")
+			setThinkingText("")
+			setShowThinking(true)
 			setRawText("")
 			setFlaggedCount(0)
 
@@ -114,6 +129,7 @@ export function OpenUILiveView({
 				const decoder = new TextDecoder()
 				let buffer = ""
 				let acc = ""
+				let thoughtAcc = ""
 
 				while (true) {
 					const { value, done } = await reader.read()
@@ -140,6 +156,7 @@ export function OpenUILiveView({
 									provider?: string
 									reason?: string
 							  }
+							| { type: "thinking"; text: string }
 							| { type: "replace"; text: string }
 							| { type: "delta"; text: string }
 							| { type: "done" }
@@ -148,12 +165,18 @@ export function OpenUILiveView({
 							setRawText(evt.rawText)
 						} else if (evt.type === "engine") {
 							// engine metadata kept internal
+						} else if (evt.type === "thinking") {
+							thoughtAcc += evt.text
+							setThinkingText(thoughtAcc)
+							thinkingEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
 						} else if (evt.type === "replace") {
 							acc = evt.text
 							setOpenuiResponse(acc)
 						} else if (evt.type === "delta") {
 							acc += evt.text
 							setOpenuiResponse(acc)
+						} else if (evt.type === "done") {
+							if (acc.trim()) setShowThinking(false)
 						}
 					}
 				}
@@ -195,6 +218,14 @@ export function OpenUILiveView({
 
 			if (event.type === "flag_fee") {
 				const isFlagged = Boolean(params.flagged)
+				try {
+					const response = await fetch("/api/openui/fee-flags", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) })
+					const result = await response.json().catch(() => null) as { error?: string } | null
+					if (!response.ok) throw new Error(result?.error || `Could not save fee flag (${response.status}).`)
+				} catch (err) {
+					setActionLog((prev) => [{ id, ts, status: "warn", message: err instanceof Error ? err.message : "Could not save fee flag." }, ...prev.slice(0, 4)])
+					return
+				}
 				setFlaggedCount((c) => Math.max(0, c + (isFlagged ? 1 : -1)))
 				setActionLog((prev) => [
 					{
@@ -216,9 +247,16 @@ export function OpenUILiveView({
 				const hasPendingBreakpoint = Boolean(caseId && casesMap[caseId]?.pending)
 				let persisted = false
 
-				if (hasPendingBreakpoint && onResolveBreakpoint) {
+				if (!hasPendingBreakpoint || !onResolveBreakpoint) {
+					setActionLog((prev) => [{ id, ts, status: "warn", message: `No active approval is waiting for ${caseId || "this case"}. No decision was saved.` }, ...prev.slice(0, 4)])
+					return
+				}
+				try {
 					await onResolveBreakpoint(caseId, decision, reason)
 					persisted = true
+				} catch (err) {
+					setActionLog((prev) => [{ id, ts, status: "warn", message: err instanceof Error ? err.message : "Could not save the settlement decision. Please try again." }, ...prev.slice(0, 4)])
+					return
 				}
 
 				setActionLog((prev) => [
@@ -226,9 +264,7 @@ export function OpenUILiveView({
 						id,
 						ts,
 						status: decision === "reject" ? "warn" : "ok",
-						message: hasPendingBreakpoint
-							? `Settlement Gate: ${decision.toUpperCase()} logged for ${caseId}${persisted ? " (persisted to breakpoint audit trail)" : ""}`
-							: `Settlement Gate: ${decision.toUpperCase()} recorded for ${caseId} (no active breakpoint waiting; logged in OpenUI session)`,
+						message: persisted ? `Settlement decision ${decision.toUpperCase()} saved for ${caseId}.` : `Settlement decision was not saved for ${caseId}.`,
 					},
 					...prev.slice(0, 4),
 				])
@@ -426,10 +462,41 @@ export function OpenUILiveView({
 			>
 				{viewMode === "ui" && (
 					<div className="space-y-3">
-						{isStreaming && (
-							<div className="flex items-center gap-2 text-[11px] font-semibold text-[#75e4c7]">
-								<span className="h-2 w-2 animate-pulse rounded-full bg-[#75e4c7]" />
-								Assembling live OpenUI Lang interface…
+						{(isStreaming || thinkingText) && (
+							<div className="overflow-hidden rounded-xl border border-[#1c2a33] bg-[#0b1218]">
+								<button
+									type="button"
+									onClick={() => setShowThinking((v) => !v)}
+									className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[11px] font-semibold text-[#75e4c7] transition-colors hover:bg-[#0f1921]"
+								>
+									<span className="flex items-center gap-2">
+										<span
+											className={cn(
+												"h-2 w-2 rounded-full bg-[#75e4c7]",
+												isStreaming && "animate-pulse",
+											)}
+										/>
+										{isStreaming
+											? openuiResponse
+												? "Streaming live OpenUI Lang interface..."
+												: "Model thinking in real time..."
+											: "Reasoning trace"}
+										{thinkingText && (
+											<span className="font-mono text-[10px] font-normal text-[#7c929a]">
+												({thinkingText.length} chars)
+											</span>
+										)}
+									</span>
+									<span className="text-[10px] text-[#7c929a]">
+										{showThinking ? "Hide" : "Show"}
+									</span>
+								</button>
+								{showThinking && (
+									<div className="max-h-40 overflow-y-auto border-t border-[#1c2a33] bg-[#080d12] px-3.5 py-2.5 font-mono text-[11px] leading-relaxed text-[#9cb0b7] whitespace-pre-wrap">
+										{thinkingText || "Waiting for reasoning stream..."}
+										<div ref={thinkingEndRef} />
+									</div>
+								)}
 							</div>
 						)}
 						<Renderer

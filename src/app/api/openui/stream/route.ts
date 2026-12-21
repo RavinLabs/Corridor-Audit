@@ -383,6 +383,7 @@ async function streamFromLiveLLM(
 	userPrompt: string,
 	caseContextJson: string,
 	onDelta: (text: string) => void,
+	onThinking: (text: string) => void,
 	signal: AbortSignal,
 ): Promise<string> {
 	const timeoutController = new AbortController()
@@ -437,10 +438,16 @@ async function streamFromLiveLLM(
 					if (!data || data === "[DONE]") continue
 					try {
 						const parsed = JSON.parse(data) as {
-							candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+							candidates?: Array<{
+								content?: { parts?: Array<{ text?: string; thought?: boolean }> }
+							}>
 						}
-						const delta = parsed.candidates?.[0]?.content?.parts?.[0]?.text ?? ""
-						pushClean(delta)
+						const parts = parsed.candidates?.[0]?.content?.parts ?? []
+						for (const part of parts) {
+							if (!part?.text) continue
+							if (part.thought) onThinking(part.text)
+							else pushClean(part.text)
+						}
 					} catch {
 						// ignore partial SSE JSON
 					}
@@ -488,10 +495,11 @@ async function streamFromLiveLLM(
 					try {
 						const parsed = JSON.parse(data) as {
 							type?: string
-							delta?: { type?: string; text?: string }
+							delta?: { type?: string; text?: string; thinking?: string }
 						}
-						if (parsed.type === "content_block_delta" && parsed.delta?.text) {
-							pushClean(parsed.delta.text)
+						if (parsed.type === "content_block_delta") {
+							if (parsed.delta?.thinking) onThinking(parsed.delta.thinking)
+							else if (parsed.delta?.text) pushClean(parsed.delta.text)
 						}
 					} catch {
 						// ignore partial SSE JSON
@@ -540,10 +548,18 @@ async function streamFromLiveLLM(
 				if (!data || data === "[DONE]") continue
 				try {
 					const parsed = JSON.parse(data) as {
-						choices?: Array<{ delta?: { content?: string } }>
+						choices?: Array<{
+							delta?: {
+								content?: string
+								reasoning_content?: string
+								reasoning?: string
+							}
+						}>
 					}
-					const delta = parsed.choices?.[0]?.delta?.content ?? ""
-					pushClean(delta)
+					const d = parsed.choices?.[0]?.delta
+					const thought = d?.reasoning_content || d?.reasoning || ""
+					if (thought) onThinking(thought)
+					if (d?.content) pushClean(d.content)
 				} catch {
 					// ignore partial SSE JSON
 				}
@@ -628,6 +644,10 @@ export async function POST(request: Request) {
 			if (hasLlmConfigured && llmConfig) {
 				let streamedSoFar = ""
 				try {
+					send({
+						type: "thinking",
+						text: `Connected to ${providerLabel}. Analyzing ${caseId} evidence and planning OpenUI layout...\n`,
+					})
 					const fullRaw = await streamFromLiveLLM(
 						llmConfig,
 						prompt,
@@ -635,8 +655,10 @@ export async function POST(request: Request) {
 						(delta) => {
 							streamedSoFar += delta
 							const cleaned = stripMarkdownFences(streamedSoFar)
-							// Replace snapshot once cleaned fences change; stream delta normally when clean
 							send({ type: "replace", text: cleaned })
+						},
+						(thought) => {
+							send({ type: "thinking", text: thought })
 						},
 						request.signal,
 					)
