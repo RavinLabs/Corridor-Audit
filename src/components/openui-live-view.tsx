@@ -1,7 +1,6 @@
 "use client"
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
 import {
 	Archive,
 	ArchiveRestore,
@@ -154,8 +153,6 @@ export function OpenUILiveView({
 	const [conversations, setConversations] = useState<ConversationListItem[]>([])
 	const [renamingId, setRenamingId] = useState<string | null>(null)
 	const [renameText, setRenameText] = useState("")
-	const drawerAnchorRef = useRef<HTMLSpanElement>(null)
-	const [portalTarget, setPortalTarget] = useState<Element | null>(null)
 	const [historyClosing, setHistoryClosing] = useState(false)
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
@@ -229,11 +226,6 @@ export function OpenUILiveView({
 			const data = (await res.json()) as { conversations?: ConversationListItem[] }
 			setConversations(data.conversations ?? [])
 		} catch {}
-	}, [])
-
-	useEffect(() => {
-		const el = drawerAnchorRef.current?.closest("main")
-		if (el) setPortalTarget(el)
 	}, [])
 
 	useEffect(() => {
@@ -910,19 +902,16 @@ export function OpenUILiveView({
 		})
 
 	return (
-		<div className="relative w-full">
-			<span ref={drawerAnchorRef} className="hidden" />
-			{historyOpen &&
-				portalTarget &&
-				createPortal(
-					<aside
-						className={cn(
-							"absolute inset-y-0 left-0 z-[5] flex w-72 max-w-[85vw] flex-col overflow-hidden border-r border-[#1c2a33] bg-[#0b1218] shadow-2xl max-md:w-60",
-							historyClosing
-								? "motion-safe:animate-[history-drawer-out_.3s_ease-in]"
-								: "motion-safe:animate-[history-drawer-in_.3s_ease-out]",
-						)}
-					>
+		<div className="flex h-full w-full gap-4 pb-8">
+			{(historyOpen || historyClosing) && (
+				<aside
+					className={cn(
+						"flex w-72 max-w-[85vw] shrink-0 flex-col overflow-hidden rounded-2xl border border-[#1c2a33] bg-[#0b1218] shadow-xl max-md:w-60",
+						historyClosing
+							? "motion-safe:animate-[history-drawer-out_.3s_ease-in]"
+							: "motion-safe:animate-[history-drawer-in_.3s_ease-out]",
+					)}
+				>
 					<div className="flex shrink-0 items-center gap-1.5 px-3 pt-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a8bcc3]">
 						<History className="h-3.5 w-3.5 text-[#75e4c7]" />
 						History
@@ -943,7 +932,7 @@ export function OpenUILiveView({
 						<Plus className="h-3.5 w-3.5" />
 						New chat
 					</button>
-					<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pb-3">
+					<div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 pb-3">
 					{conversations.length === 0 ? (
 						<p className="text-[11px] leading-relaxed text-[#81949a]">No saved conversations yet. Ask anything and it will be saved here.</p>
 					) : (
@@ -967,10 +956,10 @@ export function OpenUILiveView({
 						</>
 					)}
 					</div>
-					</aside>,
-					portalTarget,
-				)}
-			<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
+				</aside>
+			)}
+			<div className="min-w-0 flex-1 overflow-y-auto">
+			<div className="mx-auto w-full max-w-6xl space-y-4">
 			{/* Hero Header */}
 			<div className="sticky top-3 z-[4] rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5 shadow-xl">
 				{/* Composer inside banner: writing area on top, controls in the bottom row */}
@@ -1346,6 +1335,7 @@ export function OpenUILiveView({
 						)}
 					</div>
 				)}
+			</div>
 			</div>
 			</div>
 		</div>
