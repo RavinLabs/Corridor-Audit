@@ -794,7 +794,7 @@ export function OpenUILiveView({
 				)}
 			<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
 			{/* Hero Header */}
-			<div className="rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5">
+			<div className="sticky top-3 z-20 rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5 shadow-xl">
 				{/* Composer inside banner: writing area on top, controls in the bottom row */}
 				<div>
 					<form
