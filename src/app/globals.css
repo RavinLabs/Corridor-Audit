@@ -1168,6 +1168,17 @@ html[data-theme="light"] .landing-root .pipeline-timeline-marker {
 }
 
 /* WaveSpinner dot pulse (from gaia-ui wave-spinner, ported to src/components/ui/wave-spinner.tsx). */
+@keyframes history-drawer-in {
+	from {
+		opacity: 0;
+		transform: translateX(-16px);
+	}
+	to {
+		opacity: 1;
+		transform: translateX(0);
+	}
+}
+
 @keyframes waveSpinnerPulse {
 	0%,
 	100% {

@@ -1,7 +1,6 @@
 "use client"
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
 import {
 	CheckCircle2,
 	Code2,
@@ -146,7 +145,7 @@ export function OpenUILiveView({
 	const [historyOpen, setHistoryOpen] = useState(false)
 	const [conversations, setConversations] = useState<ConversationListItem[]>([])
 	const drawerAnchorRef = useRef<HTMLSpanElement>(null)
-	const [portalTarget, setPortalTarget] = useState<Element | null>(null)
+	const [asideHeight, setAsideHeight] = useState<number | undefined>(undefined)
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
 	const modeBarRef = useRef<HTMLDivElement>(null)
@@ -222,9 +221,15 @@ export function OpenUILiveView({
 	}, [])
 
 	useEffect(() => {
-		const el = drawerAnchorRef.current?.closest("main")
-		if (el) setPortalTarget(el)
-	}, [])
+		if (!historyOpen) return
+		const scroller = drawerAnchorRef.current?.closest<HTMLElement>('[class*="overflow-y-auto"]')
+		if (!scroller) return
+		const update = () => setAsideHeight(Math.max(240, scroller.clientHeight - 24))
+		update()
+		const observer = new ResizeObserver(update)
+		observer.observe(scroller)
+		return () => observer.disconnect()
+	}, [historyOpen])
 
 	useEffect(() => {
 		if (historyOpen) void loadConversations()
@@ -724,12 +729,13 @@ export function OpenUILiveView({
 		})
 
 	return (
-		<div className="relative w-full">
+		<div className="flex w-full gap-4 pb-8">
 			<span ref={drawerAnchorRef} className="hidden" />
-			{historyOpen &&
-				portalTarget &&
-				createPortal(
-					<aside className="absolute inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] flex-col overflow-hidden border-r border-[#1c2a33] bg-[#0b1218] shadow-2xl max-md:w-60">
+			{historyOpen && (
+				<aside
+					style={asideHeight ? { height: asideHeight } : undefined}
+					className="sticky top-3 z-30 flex w-72 max-w-[85vw] shrink-0 flex-col self-start overflow-hidden rounded-2xl border border-[#1c2a33] bg-[#0b1218] shadow-xl motion-safe:animate-[history-drawer-in_.3s_ease-out] max-md:w-60"
+				>
 					<div className="flex shrink-0 items-center gap-1.5 px-3 pt-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a8bcc3]">
 						<History className="h-3.5 w-3.5 text-[#75e4c7]" />
 						History
@@ -789,10 +795,10 @@ export function OpenUILiveView({
 						})
 					)}
 					</div>
-					</aside>,
-					portalTarget,
-				)}
-			<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
+				</aside>
+			)}
+			<div className="min-w-0 flex-1">
+			<div className="mx-auto w-full max-w-6xl space-y-4">
 			{/* Hero Header */}
 			<div className="sticky top-3 z-20 rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5 shadow-xl">
 				{/* Composer inside banner: writing area on top, controls in the bottom row */}
@@ -1168,6 +1174,7 @@ export function OpenUILiveView({
 						)}
 					</div>
 				)}
+			</div>
 			</div>
 			</div>
 		</div>
