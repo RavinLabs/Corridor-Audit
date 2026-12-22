@@ -105,6 +105,27 @@ export function OpenUILiveView({
 	const [flaggedCount, setFlaggedCount] = useState(0)
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
+	const modeBarRef = useRef<HTMLDivElement>(null)
+	const modeButtonRefs = useRef<Partial<Record<string, HTMLButtonElement | null>>>({})
+	const [modeThumb, setModeThumb] = useState<{ left: number; width: number } | null>(null)
+
+	useEffect(() => {
+		const measure = () => {
+			const active = modeButtonRefs.current[viewMode]
+			const bar = modeBarRef.current
+			if (!active || !bar) return
+			const barRect = bar.getBoundingClientRect()
+			const btnRect = active.getBoundingClientRect()
+			setModeThumb({ left: btnRect.left - barRect.left, width: btnRect.width })
+		}
+		measure()
+		const raf = requestAnimationFrame(measure)
+		window.addEventListener("resize", measure)
+		return () => {
+			cancelAnimationFrame(raf)
+			window.removeEventListener("resize", measure)
+		}
+	}, [viewMode])
 
 	useEffect(() => {
 		const saved = readCachedState()
@@ -477,13 +498,26 @@ export function OpenUILiveView({
 								)}
 							</div>
 							<div className="flex flex-wrap items-center gap-2">
-								<div className="flex items-center rounded-xl border border-[#1f303a] bg-[#080d12] p-1">
+								<div ref={modeBarRef} className="relative flex items-center rounded-xl border border-[#1f303a] bg-[#080d12] p-1">
+									<span
+										aria-hidden="true"
+										className={cn(
+											"absolute top-1 bottom-1 rounded-lg motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out",
+											viewMode === "ui" && "bg-[#0d2725]",
+											viewMode === "raw" && "bg-[#2c2111]",
+											viewMode === "source" && "bg-[#14232e]",
+										)}
+										style={modeThumb ? { left: modeThumb.left, width: modeThumb.width, opacity: 1 } : { opacity: 0 }}
+									/>
 									<button
 										type="button"
+										ref={(el) => {
+											modeButtonRefs.current.ui = el
+										}}
 										onClick={() => setViewMode("ui")}
 										className={cn(
-											"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
-											viewMode === "ui" ? "bg-[#0d2725] text-[#75e4c7]" : "text-[#80969e] hover:text-white",
+											"relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+											viewMode === "ui" ? "text-[#75e4c7]" : "text-[#80969e] hover:text-white",
 										)}
 									>
 										<Zap className="h-3.5 w-3.5" />
@@ -491,6 +525,9 @@ export function OpenUILiveView({
 									</button>
 									<button
 										type="button"
+										ref={(el) => {
+											modeButtonRefs.current.raw = el
+										}}
 										onClick={() => {
 											setViewMode("raw")
 											if (!chatLiveStreamed) {
@@ -498,8 +535,8 @@ export function OpenUILiveView({
 											}
 										}}
 										className={cn(
-											"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
-											viewMode === "raw" ? "bg-[#2c2111] text-[#f0c77f]" : "text-[#80969e] hover:text-white",
+											"relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+											viewMode === "raw" ? "text-[#f0c77f]" : "text-[#80969e] hover:text-white",
 										)}
 									>
 										<MessageSquareText className="h-3.5 w-3.5" />
@@ -507,10 +544,13 @@ export function OpenUILiveView({
 									</button>
 									<button
 										type="button"
+										ref={(el) => {
+											modeButtonRefs.current.source = el
+										}}
 										onClick={() => setViewMode("source")}
 										className={cn(
-											"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
-											viewMode === "source" ? "bg-[#14232e] text-[#c7d3d6]" : "text-[#80969e] hover:text-white",
+											"relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+											viewMode === "source" ? "text-[#c7d3d6]" : "text-[#80969e] hover:text-white",
 										)}
 									>
 										<Code2 className="h-3.5 w-3.5" />
@@ -520,26 +560,21 @@ export function OpenUILiveView({
 						<button
 							type="submit"
 							disabled={isStreaming || !prompt.trim()}
-							className="relative inline-flex h-9 items-center gap-1.5 overflow-hidden rounded-lg bg-emerald-600 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
+							aria-label={isStreaming ? "Streaming" : viewMode === "raw" ? "Stream Chat" : "Stream UI"}
+							className="relative inline-flex h-9 items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-emerald-600 px-3.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
 						>
 							{isStreaming ? (
-								<>
-									<WaveSpinner
-										pattern="square4x4"
-										dotShape="rounded"
-										size="xs"
-										color="#ffffff"
-										animation="spiral"
-										duration={1}
-										aria-label="Streaming"
-									/>
-									<span>Streaming</span>
-								</>
+								<WaveSpinner
+									pattern="square4x4"
+									dotShape="rounded"
+									size="xs"
+									color="#ffffff"
+									animation="spiral"
+									duration={1}
+									aria-label="Streaming"
+								/>
 							) : (
-								<>
-									<Play className="h-3.5 w-3.5" />
-									{viewMode === "raw" ? "Stream Chat" : "Stream UI"}
-								</>
+								<Play className="h-3.5 w-3.5" />
 							)}
 						</button>
 							</div>
