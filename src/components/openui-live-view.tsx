@@ -431,95 +431,92 @@ export function OpenUILiveView({
 		<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
 			{/* Hero Header */}
 			<div className="rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5">
-				<div className="flex flex-wrap items-center justify-end gap-4">
-					{/* View Mode Switcher + Burn Button */}
-					<div className="flex flex-wrap items-center gap-2">
-						<div className="flex items-center rounded-xl border border-[#1f303a] bg-[#080d12] p-1">
-							<button
-								type="button"
-								onClick={() => setViewMode("ui")}
-								className={cn(
-									"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
-									viewMode === "ui"
-										? "bg-[#0d2725] text-[#75e4c7]"
-										: "text-[#80969e] hover:text-white",
-								)}
-							>
-								<Zap className="h-3.5 w-3.5" />
-								Live UI
-							</button>
-							<button
-								type="button"
-								onClick={() => {
-									setViewMode("raw")
-									if (!chatLiveStreamed) {
-										void runStream(prompt, undefined, selectedCaseId || undefined, "chat")
-									}
-								}}
-								className={cn(
-									"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
-									viewMode === "raw"
-										? "bg-[#2c2111] text-[#f0c77f]"
-										: "text-[#80969e] hover:text-white",
-								)}
-							>
-								<MessageSquareText className="h-3.5 w-3.5" />
-								Typical Chat
-							</button>
-							<button
-								type="button"
-								onClick={() => setViewMode("source")}
-								className={cn(
-									"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
-									viewMode === "source"
-										? "bg-[#14232e] text-[#c7d3d6]"
-										: "text-[#80969e] hover:text-white",
-								)}
-							>
-								<Code2 className="h-3.5 w-3.5" />
-								OpenUI Lang
-							</button>
-						</div>
-					</div>
-				</div>
-
-				{/* Composer inside banner */}
-				<div className="mt-4 space-y-3">
+				{/* Composer inside banner: writing area on top, controls in the bottom row */}
+				<div>
 					<form
 						onSubmit={(e) => {
 							e.preventDefault()
 							void runStream(prompt, undefined, undefined, viewMode === "raw" ? "chat" : "openui")
 						}}
-						className="flex flex-wrap items-center gap-2"
 					>
-						{availableCases.length > 0 && (
-							<SelectBox
-								value={selectedCaseId}
-								onChange={(val) => setSelectedCaseId(val)}
-								className="w-full sm:w-[230px]"
-								buttonClassName="rounded-xl border-[#243642] font-mono text-xs text-[#c7d3d6] hover:border-[#3c5966] focus:border-[#75e4c7]"
-								menuClassName="min-w-[260px] rounded-xl border-[#283c48] bg-[#0b1218] p-1.5 shadow-2xl shadow-black/60"
-								options={[
-									{
-										value: "",
-										label: "Auto-pick priority case",
-										description: "Selects best violation or FX case",
-									},
-									...availableCases.map((c) => ({
-										value: c.caseId,
-										label: `${c.caseId} (${c.corridor || "case"})`,
-										description: c.title,
-									})),
-								]}
-							/>
-						)}
-						<input
-							type="text"
+						<textarea
 							value={prompt}
 							onChange={(e) => setPrompt(e.target.value)}
-									placeholder="Ask anything about the selected case or loaded cases..."
-							className="h-9 min-w-[220px] flex-1 rounded-lg border border-[#243642] bg-[#080d12] px-3 text-xs text-white placeholder:text-[#667c85] focus:border-[#75e4c7] focus:outline-none"
+							onKeyDown={(e) => {
+								if (e.key === "Enter" && !e.shiftKey) {
+									e.preventDefault()
+									e.currentTarget.form?.requestSubmit()
+								}
+							}}
+							placeholder="Ask anything about the selected case or loaded cases..."
+							rows={2}
+							className="min-h-[52px] w-full resize-none rounded-lg border border-[#243642] bg-[#080d12] px-3 py-2.5 text-sm text-white placeholder:text-[#667c85] focus:border-[#75e4c7] focus:outline-none"
 						/>
+						<div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+							<div className="flex items-center gap-2">
+								{availableCases.length > 0 && (
+									<SelectBox
+										value={selectedCaseId}
+										onChange={(val) => setSelectedCaseId(val)}
+										className="w-full sm:w-[230px]"
+										buttonClassName="rounded-xl border-[#243642] font-mono text-xs text-[#c7d3d6] hover:border-[#3c5966] focus:border-[#75e4c7]"
+										menuClassName="min-w-[260px] rounded-xl border-[#283c48] bg-[#0b1218] p-1.5 shadow-2xl shadow-black/60"
+										options={[
+											{
+												value: "",
+												label: "Auto-pick priority case",
+												description: "Selects best violation or FX case",
+											},
+											...availableCases.map((c) => ({
+												value: c.caseId,
+												label: `${c.caseId} (${c.corridor || "case"})`,
+												description: c.title,
+											})),
+										]}
+									/>
+								)}
+							</div>
+							<div className="flex flex-wrap items-center gap-2">
+								<div className="flex items-center rounded-xl border border-[#1f303a] bg-[#080d12] p-1">
+									<button
+										type="button"
+										onClick={() => setViewMode("ui")}
+										className={cn(
+											"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+											viewMode === "ui" ? "bg-[#0d2725] text-[#75e4c7]" : "text-[#80969e] hover:text-white",
+										)}
+									>
+										<Zap className="h-3.5 w-3.5" />
+										Live UI
+									</button>
+									<button
+										type="button"
+										onClick={() => {
+											setViewMode("raw")
+											if (!chatLiveStreamed) {
+												void runStream(prompt, undefined, selectedCaseId || undefined, "chat")
+											}
+										}}
+										className={cn(
+											"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+											viewMode === "raw" ? "bg-[#2c2111] text-[#f0c77f]" : "text-[#80969e] hover:text-white",
+										)}
+									>
+										<MessageSquareText className="h-3.5 w-3.5" />
+										Typical Chat
+									</button>
+									<button
+										type="button"
+										onClick={() => setViewMode("source")}
+										className={cn(
+											"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+											viewMode === "source" ? "bg-[#14232e] text-[#c7d3d6]" : "text-[#80969e] hover:text-white",
+										)}
+									>
+										<Code2 className="h-3.5 w-3.5" />
+										OpenUI Lang
+									</button>
+								</div>
 						<button
 							type="submit"
 							disabled={isStreaming || !prompt.trim()}
@@ -545,6 +542,8 @@ export function OpenUILiveView({
 								</>
 							)}
 						</button>
+							</div>
+						</div>
 					</form>
 				</div>
 			</div>
