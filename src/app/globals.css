@@ -1179,6 +1179,17 @@ html[data-theme="light"] .landing-root .pipeline-timeline-marker {
 	}
 }
 
+@keyframes history-drawer-out {
+	from {
+		opacity: 1;
+		transform: translateX(0);
+	}
+	to {
+		opacity: 0;
+		transform: translateX(-16px);
+	}
+}
+
 @keyframes waveSpinnerPulse {
 	0%,
 	100% {

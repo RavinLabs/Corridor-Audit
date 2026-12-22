@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import {
 	Archive,
 	ArchiveRestore,
@@ -154,7 +155,8 @@ export function OpenUILiveView({
 	const [renamingId, setRenamingId] = useState<string | null>(null)
 	const [renameText, setRenameText] = useState("")
 	const drawerAnchorRef = useRef<HTMLSpanElement>(null)
-	const [asideHeight, setAsideHeight] = useState<number | undefined>(undefined)
+	const [portalTarget, setPortalTarget] = useState<Element | null>(null)
+	const [historyClosing, setHistoryClosing] = useState(false)
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
 	const modeBarRef = useRef<HTMLDivElement>(null)
@@ -230,15 +232,9 @@ export function OpenUILiveView({
 	}, [])
 
 	useEffect(() => {
-		if (!historyOpen) return
-		const scroller = drawerAnchorRef.current?.closest<HTMLElement>('[class*="overflow-y-auto"]')
-		if (!scroller) return
-		const update = () => setAsideHeight(Math.max(240, scroller.clientHeight - 24))
-		update()
-		const observer = new ResizeObserver(update)
-		observer.observe(scroller)
-		return () => observer.disconnect()
-	}, [historyOpen])
+		const el = drawerAnchorRef.current?.closest("main")
+		if (el) setPortalTarget(el)
+	}, [])
 
 	useEffect(() => {
 		if (historyOpen) void loadConversations()
@@ -520,6 +516,20 @@ export function OpenUILiveView({
 			setShowThinking(true)
 		}
 		void runStream("Continue exactly where you left off. Complete the previous response from the saved checkpoint and return the complete finished result.")
+	}
+
+	const closeHistory = () => {
+		if (!historyOpen || historyClosing) return
+		const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+		if (reduced) {
+			setHistoryOpen(false)
+			return
+		}
+		setHistoryClosing(true)
+		window.setTimeout(() => {
+			setHistoryOpen(false)
+			setHistoryClosing(false)
+		}, 300)
 	}
 
 	const handleNewChat = useCallback(async () => {
@@ -900,19 +910,25 @@ export function OpenUILiveView({
 		})
 
 	return (
-		<div className="flex w-full gap-4 pb-8">
+		<div className="relative w-full">
 			<span ref={drawerAnchorRef} className="hidden" />
-			{historyOpen && (
-				<aside
-					style={asideHeight ? { height: asideHeight } : undefined}
-					className="sticky top-3 z-30 flex w-72 max-w-[85vw] shrink-0 flex-col self-start overflow-hidden rounded-2xl border border-[#1c2a33] bg-[#0b1218] shadow-xl motion-safe:animate-[history-drawer-in_.3s_ease-out] max-md:w-60"
-				>
+			{historyOpen &&
+				portalTarget &&
+				createPortal(
+					<aside
+						className={cn(
+							"absolute inset-y-0 left-0 z-[5] flex w-72 max-w-[85vw] flex-col overflow-hidden border-r border-[#1c2a33] bg-[#0b1218] shadow-2xl max-md:w-60",
+							historyClosing
+								? "motion-safe:animate-[history-drawer-out_.3s_ease-in]"
+								: "motion-safe:animate-[history-drawer-in_.3s_ease-out]",
+						)}
+					>
 					<div className="flex shrink-0 items-center gap-1.5 px-3 pt-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a8bcc3]">
 						<History className="h-3.5 w-3.5 text-[#75e4c7]" />
 						History
 						<button
 							type="button"
-							onClick={() => setHistoryOpen(false)}
+							onClick={closeHistory}
 							aria-label="Close history"
 							className="ml-auto rounded-md p-1 text-[#81949a] transition-colors hover:bg-[#101820] hover:text-white"
 						>
@@ -951,12 +967,12 @@ export function OpenUILiveView({
 						</>
 					)}
 					</div>
-				</aside>
-			)}
-			<div className="min-w-0 flex-1">
-			<div className="mx-auto w-full max-w-6xl space-y-4">
+					</aside>,
+					portalTarget,
+				)}
+			<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
 			{/* Hero Header */}
-			<div className="sticky top-3 z-20 rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5 shadow-xl">
+			<div className="sticky top-3 z-[4] rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5 shadow-xl">
 				{/* Composer inside banner: writing area on top, controls in the bottom row */}
 				<div>
 					<form
@@ -982,7 +998,7 @@ export function OpenUILiveView({
 							<div className="flex items-center gap-2">
 								<button
 									type="button"
-									onClick={() => setHistoryOpen((v) => !v)}
+									onClick={() => (historyOpen ? closeHistory() : setHistoryOpen(true))}
 									aria-pressed={historyOpen}
 									aria-label="Conversation history"
 									title="Conversation history"
@@ -1330,7 +1346,6 @@ export function OpenUILiveView({
 						)}
 					</div>
 				)}
-			</div>
 			</div>
 			</div>
 		</div>
