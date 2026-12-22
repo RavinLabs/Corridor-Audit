@@ -8,7 +8,6 @@ import {
 	MessageSquareText,
 	Play,
 	RefreshCw,
-	Sparkles,
 	Zap,
 } from "lucide-react"
 import { Renderer, type ActionEvent } from "@openuidev/react-lang"
@@ -74,33 +73,6 @@ function writeCachedState(state: CachedOpenUIState) {
 	}
 }
 
-const QUICK_PROMPTS: Array<{
-	label: string
-	prompt: string
-	mode: "case" | "fx" | "approvals" | "compare"
-}> = [
-	{
-		label: "Audit Case",
-		prompt: "Audit this settlement case and show fee violations with evidence",
-		mode: "case",
-	},
-	{
-		label: "FX Spread Forensics",
-		prompt: "Break down hidden FX spread markup vs interbank benchmark",
-		mode: "fx",
-	},
-	{
-		label: "Compare All Corridors",
-		prompt: "Compare all corridors and rank highest leakage",
-		mode: "compare",
-	},
-	{
-		label: "Approval Queue",
-		prompt: "What needs my settlement approval decision right now?",
-		mode: "approvals",
-	},
-]
-
 export function OpenUILiveView({
 	casesMap,
 	caseOrder,
@@ -137,7 +109,7 @@ export function OpenUILiveView({
 	useEffect(() => {
 		const saved = readCachedState()
 		if (saved) {
-			if (saved.prompt && saved.prompt !== QUICK_PROMPTS[0].prompt) setPrompt(saved.prompt)
+			if (saved.prompt) setPrompt(saved.prompt)
 			setSelectedCaseId(saved.selectedCaseId ?? "")
 			setResolvedCaseId(saved.resolvedCaseId ?? "")
 			setViewMode(saved.viewMode ?? "ui")
@@ -461,16 +433,6 @@ export function OpenUILiveView({
 			<div className="rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5">
 				<div className="flex flex-wrap items-center justify-between gap-4">
 					<div className="space-y-1.5">
-						<div className="flex flex-wrap items-center gap-2">
-							<span className="inline-flex items-center gap-1.5 rounded-lg border border-[#225b51] bg-[#0d2725] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#75e4c7]">
-								<Sparkles className="h-3 w-3" />
-								OpenUI Lang · Streaming
-							</span>
-							<span className="inline-flex items-center gap-1.5 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-orange-300">
-								<Flame className="h-3 w-3" />
-								Burn The Chat
-							</span>
-						</div>
 						<h1 className="text-xl font-extrabold tracking-tight text-white">
 							Stop reading payment audit essays. Answer with live UI.
 						</h1>
@@ -586,24 +548,7 @@ export function OpenUILiveView({
 						</button>
 					</form>
 
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<div className="flex flex-wrap gap-1.5">
-							{QUICK_PROMPTS.map((qp) => (
-								<button
-									key={qp.label}
-									type="button"
-									onClick={() => {
-										setPrompt(qp.prompt)
-										setViewMode("ui")
-										setSelectedCaseId("")
-										void runStream(qp.prompt, qp.mode, "")
-									}}
-									className="rounded-lg border border-[#243642] bg-[#080d12] px-3 py-1 text-[11px] font-semibold text-[#a8bcc3] transition-colors hover:border-[#75e4c7]/60 hover:text-white"
-								>
-									{qp.label}
-								</button>
-							))}
-						</div>
+					<div className="flex flex-wrap items-center justify-end gap-2">
 						{flaggedCount > 0 && (
 							<button
 								type="button"
