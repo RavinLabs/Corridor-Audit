@@ -5,6 +5,7 @@ import {
 	CheckCircle2,
 	Code2,
 	Flame,
+	History,
 	MessageSquareText,
 	Play,
 	Plus,
@@ -46,6 +47,23 @@ interface ConversationTurn {
 	viewMode: string
 	assistantText: string
 	createdAt: string
+}
+
+interface ConversationListItem {
+	id: string
+	title: string
+	createdAt: string
+	updatedAt: string
+	messageCount: number
+}
+
+function groupConversationLabel(updatedAt: string): "Today" | "Previous 7 days" | "Older than a week" {
+	const t = new Date(updatedAt).getTime()
+	const now = new Date()
+	const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+	if (t >= startToday) return "Today"
+	if (t >= startToday - 7 * 86_400_000) return "Previous 7 days"
+	return "Older than a week"
 }
 
 const OPENUI_CACHE_KEY = "corridor-openui-live-state-v1"
@@ -118,6 +136,8 @@ export function OpenUILiveView({
 	const [activeConversationId, setActiveConversationId] = useState<string | null>(null)
 	const [activeConversationTitle, setActiveConversationTitle] = useState("")
 	const [turns, setTurns] = useState<ConversationTurn[]>([])
+	const [historyOpen, setHistoryOpen] = useState(false)
+	const [conversations, setConversations] = useState<ConversationListItem[]>([])
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
 	const modeBarRef = useRef<HTMLDivElement>(null)
@@ -179,6 +199,19 @@ export function OpenUILiveView({
 			return false
 		}
 	}, [])
+
+	const loadConversations = useCallback(async () => {
+		try {
+			const res = await fetch("/api/openui/conversations", { cache: "no-store" })
+			if (!res.ok) return
+			const data = (await res.json()) as { conversations?: ConversationListItem[] }
+			setConversations(data.conversations ?? [])
+		} catch {}
+	}, [])
+
+	useEffect(() => {
+		if (historyOpen) void loadConversations()
+	}, [historyOpen, activeConversationId, loadConversations])
 
 	useEffect(() => {
 		try {
@@ -641,7 +674,61 @@ export function OpenUILiveView({
 		})
 
 	return (
-		<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
+		<div className="mx-auto flex w-full max-w-6xl gap-4 pb-8">
+			{historyOpen && (
+				<aside className="sticky top-3 max-h-[calc(100vh-120px)] w-64 shrink-0 space-y-3 self-start overflow-y-auto rounded-2xl border border-[#1c2a33] bg-[#0b1218] p-3 max-md:w-52">
+					<div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a8bcc3]">
+						<History className="h-3.5 w-3.5 text-[#75e4c7]" />
+						History
+					</div>
+					<button
+						type="button"
+						onClick={() => void handleNewChat()}
+						className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
+					>
+						<Plus className="h-3.5 w-3.5" />
+						New chat
+					</button>
+					{conversations.length === 0 ? (
+						<p className="text-[11px] leading-relaxed text-[#81949a]">No saved conversations yet. Ask anything and it will be saved here.</p>
+					) : (
+						(["Today", "Previous 7 days", "Older than a week"] as const).map((label) => {
+							const items = conversations.filter((c) => groupConversationLabel(c.updatedAt) === label)
+							if (items.length === 0) return null
+							return (
+								<div key={label} className="space-y-1.5">
+									<div className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#81949a]">{label}</div>
+									{items.map((c) => (
+										<button
+											key={c.id}
+											type="button"
+											onClick={() => {
+												setActiveConversationId(c.id)
+												try {
+													window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, c.id)
+												} catch {}
+												void loadThread(c.id)
+											}}
+											className={cn(
+												"w-full rounded-lg border px-2.5 py-2 text-left transition-colors",
+												c.id === activeConversationId
+													? "border-[#75e4c7] bg-[#0d2725]"
+													: "border-[#1c2a33] bg-[#080d12] hover:border-[#2e4856]",
+											)}
+										>
+											<span className="block truncate text-[11px] font-bold text-[#e3edef]">{c.title}</span>
+											<span className="mt-0.5 block text-[9.5px] text-[#81949a]">
+												{c.messageCount} messages · {new Date(c.updatedAt).toLocaleString()}
+											</span>
+										</button>
+									))}
+								</div>
+							)
+						})
+					)}
+				</aside>
+			)}
+			<div className="min-w-0 flex-1 space-y-4">
 			{/* Hero Header */}
 			<div className="rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5">
 				{/* Composer inside banner: writing area on top, controls in the bottom row */}
@@ -669,12 +756,18 @@ export function OpenUILiveView({
 							<div className="flex items-center gap-2">
 								<button
 									type="button"
-									onClick={() => void handleNewChat()}
-									title="Start a new conversation"
-									className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#243642] bg-[#080d12] px-3 text-xs font-bold text-[#c7d3d6] transition-colors hover:border-[#75e4c7] hover:text-white"
+									onClick={() => setHistoryOpen((v) => !v)}
+									aria-pressed={historyOpen}
+									aria-label="Conversation history"
+									title="Conversation history"
+									className={cn(
+										"inline-flex h-9 shrink-0 items-center justify-center rounded-lg border px-2.5 transition-colors",
+										historyOpen
+											? "border-[#75e4c7] bg-[#0d2725] text-[#75e4c7]"
+											: "border-[#243642] bg-[#080d12] text-[#c7d3d6] hover:border-[#75e4c7] hover:text-white",
+									)}
 								>
-									<Plus className="h-3.5 w-3.5" />
-									New chat
+									<History className="h-3.5 w-3.5" />
 								</button>
 								{availableCases.length > 0 && (
 									<SelectBox
@@ -1001,6 +1094,7 @@ export function OpenUILiveView({
 						)}
 					</div>
 				)}
+			</div>
 			</div>
 		</div>
 	)
