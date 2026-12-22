@@ -1167,6 +1167,28 @@ html[data-theme="light"] .landing-root .pipeline-timeline-marker {
 	}
 }
 
+/* WaveSpinner dot pulse (from gaia-ui wave-spinner, ported to src/components/ui/wave-spinner.tsx). */
+@keyframes waveSpinnerPulse {
+	0%,
+	100% {
+		opacity: 0.3;
+		transform: scale(0.8);
+	}
+	50% {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.wave-spinner-dot {
+		animation-duration: 0s !important;
+		animation-delay: 0s !important;
+		opacity: 0.7 !important;
+		transform: scale(1) !important;
+	}
+}
+
 /* Animated running state for the OpenUI Stream button (shimmer sweep + progress bar). */
 @keyframes openui-btn-shimmer {
 	from {

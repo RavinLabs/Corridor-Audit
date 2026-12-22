@@ -19,7 +19,6 @@ import {
 	Network,
 	Play,
 	Radar,
-	RefreshCw,
 	Search,
 	Scale,
 	Settings,
@@ -41,6 +40,7 @@ import {
 } from "react"
 import type { CasePauseCheckpoint, PendingBreakpointDecision } from "@/core/types"
 import { MarkdownContent } from "@/components/markdown-content"
+import { WaveSpinner, type DelayPattern } from "@/components/ui/wave-spinner"
 import type { CaseStreamEntry, QueueStats } from "./corridor-types"
 import { dataTrustLabel, verdictStatusLabel } from "./corridor-types"
 import {
@@ -205,6 +205,15 @@ const AGENT_CHIP: Record<AgentKey, string> = {
 	anomaly: "border-[var(--console-amber-line)] bg-[var(--console-amber-soft)] text-[var(--console-amber)]",
 }
 
+// Each agent gets its own WaveSpinner colour + wave pattern (4x4 rounded dots) while running.
+const AGENT_WAVE: Record<AgentKey, { color: string; animation: DelayPattern }> = {
+	auditor: { color: "#10b981", animation: "spiral" },
+	terms: { color: "#00bbff", animation: "diagonalTL" },
+	fx: { color: "#a855f7", animation: "ripple" },
+	wire: { color: "#06b6d4", animation: "horizontal" },
+	anomaly: { color: "#f59e0b", animation: "vertical" },
+}
+
 const STAGE_STYLE: Record<StageState, string> = {
 	done: "border-[var(--console-ok-line)] bg-[var(--console-ok-soft)] text-[var(--console-ok)]",
 	active: "border-[var(--console-accent-line)] bg-[var(--console-accent-soft)] text-[var(--console-accent)]",
@@ -237,13 +246,27 @@ function prettyJson(value?: string): string {
 	}
 }
 
-function StatusPill({ status }: { status: AgentDisplayStatus }) {
+function StatusPill({ status, agent }: { status: AgentDisplayStatus; agent?: AgentKey }) {
 	const style = AGENT_STATUS[status]
 	return (
 		<span
 			className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] ${style.soft} ${style.border} ${style.text}`}
 		>
-			{status === "running" ? <span className="console-live-dot" /> : <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />}
+			{status === "running" && agent ? (
+				<WaveSpinner
+					pattern="square4x4"
+					dotShape="rounded"
+					size="xs"
+					duration={0.9}
+					color={AGENT_WAVE[agent].color}
+					animation={AGENT_WAVE[agent].animation}
+					aria-label="Agent running"
+				/>
+			) : status === "running" ? (
+				<span className="console-live-dot" />
+			) : (
+				<span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
+			)}
 			{style.label}
 		</span>
 	)
@@ -536,7 +559,7 @@ function CommandDeck({
 											: "Queue this case for an immediate audit"
 							}
 						>
-							{runPending ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
+							{runPending ? <WaveSpinner pattern="line" dotShape="rounded" size="xs" color="primary" aria-label="Loading" /> : <Play className="h-3 w-3" />}
 							{runLabel}
 						</ConsoleButton>
 						<ConsoleButton variant="outline" onClick={() => onOpenInspector(entry.caseId)} title="Open the full case file">
@@ -716,7 +739,7 @@ function LeadAgentCard({ card, selected, onSelect }: { card: AgentCardModel; sel
 					<div className="flex flex-wrap items-center gap-1.5">
 						<span className="console-label">Lead auditor</span>
 						<span className="font-mono text-[9px] text-[var(--console-faint)]">AuditorAgent</span>
-						<StatusPill status={card.status} />
+						<StatusPill status={card.status} agent={card.key} />
 						{card.failureSource ? <ToneTag tone="bad">{card.failureSource}</ToneTag> : null}
 						<span className="ml-auto font-mono text-[10px] text-[var(--console-muted)]">{card.elapsed ?? "—"}</span>
 					</div>
@@ -770,7 +793,7 @@ function SpecialistCard({ card, selected, onSelect }: { card: AgentCardModel; se
 					</div>
 					<div className="truncate font-mono text-[8.5px] text-[var(--console-faint)]">{card.name}</div>
 				</div>
-				<StatusPill status={card.status} />
+				<StatusPill status={card.status} agent={card.key} />
 			</div>
 			<MarkdownContent
 				markdown={card.activity}
@@ -909,7 +932,7 @@ function HumanGate({
 					disabled={Boolean(busy)}
 					className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--console-amber)] bg-[var(--console-amber)] px-2.5 text-[10.5px] font-bold text-[#1a1205] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
 				>
-					{busy === "approve" ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+					{busy === "approve" ? <WaveSpinner pattern="line" dotShape="rounded" size="xs" color="primary" aria-label="Loading" /> : <Check className="h-3 w-3" />}
 					Approve &amp; finalize
 				</button>
 				<ConsoleButton variant="outline" onClick={() => setSteerOpen((value) => !value)}>
@@ -917,7 +940,7 @@ function HumanGate({
 					Reject &amp; steer
 				</ConsoleButton>
 				<ConsoleButton variant="danger" onClick={() => void resolve("stop")} disabled={Boolean(busy)}>
-					{busy === "stop" ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Square className="h-3 w-3" />}
+					{busy === "stop" ? <WaveSpinner pattern="line" dotShape="rounded" size="xs" color="primary" aria-label="Loading" /> : <Square className="h-3 w-3" />}
 					Stop case
 				</ConsoleButton>
 			</div>
@@ -933,7 +956,7 @@ function HumanGate({
 						className="h-8 min-w-[220px] flex-1 rounded-lg border border-[var(--console-line-strong)] bg-[var(--console-inset)] px-2.5 text-[10.5px] text-[var(--console-ink)] placeholder:text-[var(--console-faint)] focus:border-[var(--console-amber)] focus:outline-none"
 					/>
 					<ConsoleButton variant="primary" onClick={() => void resolve("reject")} disabled={Boolean(busy)}>
-						{busy === "reject" ? <RefreshCw className="h-3 w-3 animate-spin" /> : <ChevronRight className="h-3 w-3" />}
+						{busy === "reject" ? <WaveSpinner pattern="line" dotShape="rounded" size="xs" color="primary" aria-label="Loading" /> : <ChevronRight className="h-3 w-3" />}
 						Send override
 					</ConsoleButton>
 				</div>
@@ -1013,7 +1036,7 @@ function PauseCheckpointPanel({
 						disabled={runPending || !providerReady}
 						title="Immediately resume this audit from its saved checkpoint"
 					>
-						{runPending ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
+						{runPending ? <WaveSpinner pattern="line" dotShape="rounded" size="xs" color="primary" aria-label="Loading" /> : <Play className="h-3 w-3" />}
 						Resume now
 					</ConsoleButton>
 					<ConsoleButton variant="outline" onClick={onConfigureProvider} title="Switch provider, API key, or model">

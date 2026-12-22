@@ -7,13 +7,13 @@ import {
 	Flame,
 	MessageSquareText,
 	Play,
-	RefreshCw,
 	Zap,
 } from "lucide-react"
 import { Renderer, type ActionEvent } from "@openuidev/react-lang"
 import { corridorOpenUILibrary } from "@/lib/openui-corridor"
 import { SelectBox } from "@/components/ui/select-box"
 import { MarkdownContent } from "@/components/markdown-content"
+import { WaveSpinner } from "@/components/ui/wave-spinner"
 import { cn } from "@/lib/utils"
 import type { CaseStreamEntry } from "./corridor-types"
 
@@ -527,20 +527,16 @@ export function OpenUILiveView({
 						>
 							{isStreaming ? (
 								<>
-									<span
-										aria-hidden="true"
-										className="openui-btn-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-[openui-btn-shimmer_1.4s_ease-in-out_infinite] bg-white/25 blur-[3px]"
+									<WaveSpinner
+										pattern="square4x4"
+										dotShape="rounded"
+										size="xs"
+										color="#ffffff"
+										animation="spiral"
+										duration={1}
+										aria-label="Streaming"
 									/>
-									<RefreshCw className="relative h-3.5 w-3.5 animate-spin" />
-									<span className="relative inline-flex items-end gap-0.5">
-										<span>Streaming</span>
-										<span className="motion-safe:animate-bounce [animation-delay:0ms]">.</span>
-										<span className="motion-safe:animate-bounce [animation-delay:150ms]">.</span>
-										<span className="motion-safe:animate-bounce [animation-delay:300ms]">.</span>
-									</span>
-									<span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] overflow-hidden bg-white/15">
-										<span className="openui-btn-progress block h-full w-1/3 animate-[openui-btn-progress_1.15s_ease-in-out_infinite] rounded-full bg-white/85" />
-									</span>
+									<span>Streaming</span>
 								</>
 							) : (
 								<>
@@ -577,12 +573,19 @@ export function OpenUILiveView({
 									className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[11px] font-semibold text-[#75e4c7] transition-colors hover:bg-[#0f1921]"
 								>
 									<span className="flex items-center gap-2">
-										<span
-											className={cn(
-												"h-2 w-2 rounded-full bg-[#75e4c7]",
-												isStreaming && "animate-pulse",
-											)}
-										/>
+										{isStreaming ? (
+											<WaveSpinner
+												pattern="square4x4"
+												dotShape="rounded"
+												size="xs"
+												color="emerald"
+												animation="ripple"
+												duration={0.9}
+												aria-label="Model thinking"
+											/>
+										) : (
+											<span className="h-2 w-2 rounded-full bg-[#75e4c7]" />
+										)}
 										{isStreaming
 											? openuiResponse
 												? "Streaming live OpenUI Lang interface..."
@@ -710,7 +713,15 @@ export function OpenUILiveView({
 						{isStreaming && (
 							<div className="overflow-hidden rounded-xl border border-[#3a2b14] bg-[#0b1218]">
 								<div className="flex items-center gap-2 px-3.5 py-2 text-[11px] font-semibold text-[#f0c77f]">
-									<span className="h-2 w-2 animate-pulse rounded-full bg-[#f0c77f]" />
+									<WaveSpinner
+										pattern="square4x4"
+										dotShape="rounded"
+										size="xs"
+										color="warning"
+										animation="horizontal"
+										duration={0.9}
+										aria-label="Model thinking"
+									/>
 									{rawText ? "Streaming plain-text LLM response..." : "Model thinking in real time..."}
 								</div>
 								{thinkingText && (
