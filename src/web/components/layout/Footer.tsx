@@ -2,6 +2,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { ArrowUpRight, Database, ExternalLink, ShieldCheck, Terminal } from 'lucide-react';
 import { StatusDot } from '@/web/components/visuals/Panel';
+import { FooterGlow } from '@/web/components/ui/footer-glow';
 
 const repo = 'https://github.com/sainibhaowal/Corridor-Audit';
 
@@ -142,6 +143,15 @@ export function Footer() {
               Local-first
             </span>
           </div>
+        </div>
+
+        <div className="mt-12 overflow-hidden rounded-2xl border border-lp-line bg-lp-elev">
+          <FooterGlow
+            text="CORRIDORAUDIT"
+            logoSrc="/logo.svg"
+            glowColor="var(--lp-accent)"
+            fontClassName="font-sans font-extrabold tracking-tight"
+          />
         </div>
       </div>
     </footer>
