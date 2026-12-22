@@ -716,7 +716,7 @@ export function OpenUILiveView({
 		})
 
 	return (
-		<div className="relative mx-auto w-full max-w-6xl space-y-4 pb-8">
+		<div className="relative w-full">
 			{historyOpen && (
 				<aside className="absolute inset-y-0 left-0 z-30 w-72 max-w-[85vw] space-y-3 overflow-y-auto border-r border-[#1c2a33] bg-[#0b1218] p-3 shadow-2xl max-md:w-60">
 					<div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a8bcc3]">
@@ -778,6 +778,7 @@ export function OpenUILiveView({
 					)}
 				</aside>
 			)}
+			<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
 			{/* Hero Header */}
 			<div className="rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5">
 				{/* Composer inside banner: writing area on top, controls in the bottom row */}
@@ -1153,6 +1154,7 @@ export function OpenUILiveView({
 						)}
 					</div>
 				)}
+			</div>
 			</div>
 		</div>
 	)
