@@ -205,6 +205,9 @@ const OPENUI_SYSTEM_PROMPT = generateSystemPrompt({
 		"Make every response feel designed for that specific prompt: choose the headings, sections, charts and interactions the request needs, and support longer multi-section responses when the request is broad.",
 		"Use only positional arguments exactly as shown in the component signatures. Never invent props, argument names, or components that are not in the library.",
 		"Prefer safe building blocks (Card, CardHeader, TextContent, Stack, charts with Series, Table with Col). If you use OverviewCardBlock, SnippetCardBlock or CompositeCardBlock, every item in the block must have identical structure with all required fields present. For icons use only well-known kebab-case lucide names, otherwise use plain text instead of icon components.",
+		"Generate one complete response for this single request. Be thorough but proportionate: include every section needed to fully answer the request, and nothing extra. No filler, repetition, or optional sections that were not asked for.",
+		"Length guide: a focused answer is usually a handful of sections. A full dashboard or report is usually a headline, a KPI row, one or two charts, one table, and a short note. Use that scale unless the user explicitly asks for more detail, more sections, or a longer list. Prefer compact data (short labels, at most about 8-12 rows or points per table or chart) over very long lists.",
+		"Finish cleanly in this one response: close every statement, keep the program as short as complete allows, and never promise a continuation or follow-up part. If the request is very broad, prioritise the main sections and finish them properly instead of starting endless sections.",
 	],
 })
 
@@ -610,7 +613,7 @@ export async function POST(request: Request) {
 					type: "thinking",
 					text: `Connected to ${providerLabel}. Analyzing ${caseId} evidence and designing live OpenUI Lang interface...\n`,
 				})
-				const userContent = `User request: ${prompt}\n\nUse this case context only where relevant to answer that request. It includes the selected case's source fields, completed agent results, calculations, verdict, trace events, queue state, and approvals. Do not claim a field was checked if it is absent or an agent did not complete.\n\nCase and runtime context JSON:\n${JSON.stringify(contextPayload, null, 2)}\n\nGenerate the most suitable OpenUI interface for this request. If the request is not about the loaded cases, design freely from the prompt itself (clearly-labelled sample data is allowed). If it is about a loaded case, use only supplied facts.`
+				const userContent = `User request: ${prompt}\n\nUse this case context only where relevant to answer that request. It includes the selected case's source fields, completed agent results, calculations, verdict, trace events, queue state, and approvals. Do not claim a field was checked if it is absent or an agent did not complete.\n\nCase and runtime context JSON:\n${JSON.stringify(contextPayload, null, 2)}\n\nGenerate the most suitable OpenUI interface for this request. If the request is not about the loaded cases, design freely from the prompt itself (clearly-labelled sample data is allowed). If it is about a loaded case, use only supplied facts. Return the complete interface in this one response, proportionate to the request: no filler and no promised continuation.`
 				const isFactualCaseRequest = /audit|reconcil|verdict|dispute|settlement|corridor|selected case|this case|\bfee\b|\bfx\b|leakage|evidence|approval|breakpoint/i.test(prompt)
 				let fullRaw = await streamFromLiveLLM(
 					llmConfig,
