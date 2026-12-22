@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import {
 	CheckCircle2,
 	Code2,
@@ -144,6 +145,8 @@ export function OpenUILiveView({
 	const streamOutputModeRef = useRef<"openui" | "chat">("openui")
 	const [historyOpen, setHistoryOpen] = useState(false)
 	const [conversations, setConversations] = useState<ConversationListItem[]>([])
+	const drawerAnchorRef = useRef<HTMLSpanElement>(null)
+	const [portalTarget, setPortalTarget] = useState<Element | null>(null)
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
 	const modeBarRef = useRef<HTMLDivElement>(null)
@@ -216,6 +219,11 @@ export function OpenUILiveView({
 			const data = (await res.json()) as { conversations?: ConversationListItem[] }
 			setConversations(data.conversations ?? [])
 		} catch {}
+	}, [])
+
+	useEffect(() => {
+		const el = drawerAnchorRef.current?.closest("main")
+		if (el) setPortalTarget(el)
 	}, [])
 
 	useEffect(() => {
@@ -717,9 +725,12 @@ export function OpenUILiveView({
 
 	return (
 		<div className="relative w-full">
-			{historyOpen && (
-				<aside className="absolute inset-y-0 left-0 z-30 w-72 max-w-[85vw] space-y-3 overflow-y-auto border-r border-[#1c2a33] bg-[#0b1218] p-3 shadow-2xl max-md:w-60">
-					<div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a8bcc3]">
+			<span ref={drawerAnchorRef} className="hidden" />
+			{historyOpen &&
+				portalTarget &&
+				createPortal(
+					<aside className="absolute inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] flex-col overflow-hidden border-r border-[#1c2a33] bg-[#0b1218] shadow-2xl max-md:w-60">
+					<div className="flex shrink-0 items-center gap-1.5 px-3 pt-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a8bcc3]">
 						<History className="h-3.5 w-3.5 text-[#75e4c7]" />
 						History
 						<button
@@ -734,11 +745,12 @@ export function OpenUILiveView({
 					<button
 						type="button"
 						onClick={() => void handleNewChat()}
-						className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
+						className="mx-3 mt-3 flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
 					>
 						<Plus className="h-3.5 w-3.5" />
 						New chat
 					</button>
+					<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pb-3">
 					{conversations.length === 0 ? (
 						<p className="text-[11px] leading-relaxed text-[#81949a]">No saved conversations yet. Ask anything and it will be saved here.</p>
 					) : (
@@ -776,8 +788,10 @@ export function OpenUILiveView({
 							)
 						})
 					)}
-				</aside>
-			)}
+					</div>
+					</aside>,
+					portalTarget,
+				)}
 			<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
 			{/* Hero Header */}
 			<div className="rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5">
