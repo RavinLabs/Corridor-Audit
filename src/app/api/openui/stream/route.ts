@@ -1,7 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { initCorridorOrchestrator } from "@/runtime/orchestrator"
-import { authorizeCorridorRequest } from "@/core/security/authorization"
+import { authorizeCorridorRequest, authorizedRequestWorkspaceId } from "@/core/security/authorization"
 import { PROVIDER_DEFAULTS, type ActiveProviderConfig } from "@/core/llm/providers"
 import type { SettlementCase, SourceRef } from "@/core/types"
 import { DEFAULT_WORKSPACE_ID, getCorridorDb } from "@/core/db/database"
@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic"
 interface OpenUIRequestBody {
 	prompt?: string
 	caseId?: string
+	conversationId?: string
 	mode?: "case" | "fx" | "approvals" | "compare"
 	outputMode?: "openui" | "chat"
 	appContext?: {
@@ -516,6 +517,41 @@ export async function POST(request: Request) {
 			.slice(0, 5)
 			.map((a) => ({ caseId: a.caseId, corridor: a.corridor, verdict: a.verdict, leakageMinor: a.leakageMinor, currency: a.dstCur })),
 	}
+	// Persistent conversation: load recent turns for memory and save this user prompt.
+	// Any failure here must never break generation, so everything is guarded.
+	const conversationId = typeof body.conversationId === "string" ? body.conversationId.trim() : ""
+	const conversationWorkspaceId = authorizedRequestWorkspaceId(request)
+	let conversationValid = false
+	let conversationHistory: Array<{ role: string; content: string; viewMode: string; caseId: string | null; createdAt: string }> = []
+	if (conversationId) {
+		try {
+			const db = getCorridorDb()
+			if (db.getOpenUIConversation(conversationId, conversationWorkspaceId)) {
+				conversationValid = true
+				conversationHistory = db
+					.listOpenUIMessages(conversationId, conversationWorkspaceId, 24)
+					.slice(-12)
+					.map((m) => ({
+						role: m.role,
+						content: m.content.slice(0, m.role === "assistant" ? 2500 : 1000),
+						viewMode: m.viewMode,
+						caseId: m.caseId,
+						createdAt: m.createdAt,
+					}))
+				db.appendOpenUIMessage({
+					conversationId,
+					role: "user",
+					content: prompt,
+					viewMode: outputMode,
+					caseId: selectedId,
+					workspaceId: conversationWorkspaceId,
+				})
+			}
+		} catch {
+			conversationValid = false
+			conversationHistory = []
+		}
+	}
 	const contextPayload = {
 		userRequest: prompt,
 		selectedCaseId: selectedId,
@@ -538,6 +574,7 @@ export async function POST(request: Request) {
 		} : null,
 		otherLoadedCases: analyses.filter((analysis) => analysis.caseId !== selectedId),
 		aggregates,
+		conversationHistory,
 		queueSummary: state?.queueStats ?? null,
 		pendingApprovals: pendingApprovals.map((approval) => ({ caseId: approval.caseId, toolName: approval.toolName, actionType: approval.actionType, createdAt: approval.createdAt })),
 		openuiActionLog: (body.appContext?.openuiActionLog ?? []).slice(-20),
@@ -595,6 +632,17 @@ export async function POST(request: Request) {
 							type: "error",
 							message: `LLM (${providerLabel}) returned an empty chat response.`,
 						})
+					} else if (conversationValid) {
+						try {
+							getCorridorDb().appendOpenUIMessage({
+								conversationId,
+								role: "assistant",
+								content: fullChat,
+								viewMode: "raw",
+								caseId: selectedId,
+								workspaceId: conversationWorkspaceId,
+							})
+						} catch {}
 					}
 				} catch (err) {
 					send({
@@ -613,7 +661,10 @@ export async function POST(request: Request) {
 					type: "thinking",
 					text: `Connected to ${providerLabel}. Analyzing ${caseId} evidence and designing live OpenUI Lang interface...\n`,
 				})
-				const userContent = `User request: ${prompt}\n\nUse this case context only where relevant to answer that request. It includes the selected case's source fields, completed agent results, calculations, verdict, trace events, queue state, and approvals. Do not claim a field was checked if it is absent or an agent did not complete.\n\nCase and runtime context JSON:\n${JSON.stringify(contextPayload, null, 2)}\n\nGenerate the most suitable OpenUI interface for this request. If the request is not about the loaded cases, design freely from the prompt itself (clearly-labelled sample data is allowed). If it is about a loaded case, use only supplied facts. Return the complete interface in this one response, proportionate to the request: no filler and no promised continuation.`
+				const historyNote = conversationHistory.length
+					? `\n\nConversation history is in contextPayload.conversationHistory (oldest to newest). Continue this same conversation: use earlier turns for context and do not repeat finished sections unless the user asks to redo them. If the user asks to change or extend the previous interface, still return the complete updated interface in this one response.`
+					: ""
+				const userContent = `User request: ${prompt}\n\nUse this case context only where relevant to answer that request. It includes the selected case's source fields, completed agent results, calculations, verdict, trace events, queue state, and approvals. Do not claim a field was checked if it is absent or an agent did not complete.\n\nCase and runtime context JSON:\n${JSON.stringify(contextPayload, null, 2)}\n\nGenerate the most suitable OpenUI interface for this request. If the request is not about the loaded cases, design freely from the prompt itself (clearly-labelled sample data is allowed). If it is about a loaded case, use only supplied facts. Return the complete interface in this one response, proportionate to the request: no filler and no promised continuation.${historyNote}`
 				const isFactualCaseRequest = /audit|reconcil|verdict|dispute|settlement|corridor|selected case|this case|\bfee\b|\bfx\b|leakage|evidence|approval|breakpoint/i.test(prompt)
 				let fullRaw = await streamFromLiveLLM(
 					llmConfig,
@@ -686,6 +737,18 @@ export async function POST(request: Request) {
 						message: `LLM (${providerLabel}) did not return a valid OpenUI Lang interface even after repair. Please rephrase your request or try again.`,
 					})
 				} else {
+					if (conversationValid) {
+						try {
+							getCorridorDb().appendOpenUIMessage({
+								conversationId,
+								role: "assistant",
+								content: finalClean,
+								viewMode: "ui",
+								caseId: selectedId,
+								workspaceId: conversationWorkspaceId,
+							})
+						} catch {}
+					}
 					send({ type: "replace", text: finalClean })
 				}
 			} catch (err) {

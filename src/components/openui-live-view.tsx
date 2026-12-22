@@ -7,6 +7,7 @@ import {
 	Flame,
 	MessageSquareText,
 	Play,
+	Plus,
 	Zap,
 } from "lucide-react"
 import { Renderer, type ActionEvent } from "@openuidev/react-lang"
@@ -35,6 +36,17 @@ interface OpenUILiveViewProps {
 }
 
 type ViewMode = "ui" | "raw" | "source" | "log"
+
+const ACTIVE_CONVERSATION_KEY = "corridor-openui-active-conversation-v1"
+
+interface ConversationTurn {
+	id: string
+	userText: string
+	caseId: string | null
+	viewMode: string
+	assistantText: string
+	createdAt: string
+}
 
 const OPENUI_CACHE_KEY = "corridor-openui-live-state-v1"
 
@@ -103,6 +115,9 @@ export function OpenUILiveView({
 	const actionLog = externalActionLog
 	const setActionLog = setExternalActionLog
 	const [flaggedCount, setFlaggedCount] = useState(0)
+	const [activeConversationId, setActiveConversationId] = useState<string | null>(null)
+	const [activeConversationTitle, setActiveConversationTitle] = useState("")
+	const [turns, setTurns] = useState<ConversationTurn[]>([])
 	const abortRef = useRef<AbortController | null>(null)
 	const autoStartedRef = useRef(false)
 	const modeBarRef = useRef<HTMLDivElement>(null)
@@ -126,6 +141,65 @@ export function OpenUILiveView({
 			window.removeEventListener("resize", measure)
 		}
 	}, [viewMode])
+
+	// Load a saved conversation thread from the server and show its finished turns.
+	const loadThread = useCallback(async (id: string) => {
+		try {
+			const res = await fetch(`/api/openui/conversations/${encodeURIComponent(id)}`, { cache: "no-store" })
+			if (!res.ok) return false
+			const data = (await res.json()) as {
+				conversation?: { title?: string }
+				messages?: Array<{ id: string; role: string; content: string; viewMode?: string; caseId?: string | null; createdAt?: string }>
+			}
+			const paired: ConversationTurn[] = []
+			let pending: ConversationTurn | null = null
+			for (const m of data.messages ?? []) {
+				if (m.role === "user") {
+					if (pending) paired.push(pending)
+					pending = { id: m.id, userText: m.content, caseId: m.caseId ?? null, viewMode: m.viewMode ?? "ui", assistantText: "", createdAt: m.createdAt ?? "" }
+				} else if (pending) {
+					pending.assistantText = m.content
+					pending.viewMode = m.viewMode ?? pending.viewMode
+					paired.push(pending)
+					pending = null
+				} else {
+					paired.push({ id: m.id, userText: "", caseId: m.caseId ?? null, viewMode: m.viewMode ?? "ui", assistantText: m.content, createdAt: m.createdAt ?? "" })
+				}
+			}
+			if (pending) paired.push(pending)
+			setTurns(paired)
+			setActiveConversationTitle(data.conversation?.title ?? "")
+			setOpenuiResponse("")
+			setRawText("")
+			setThinkingText("")
+			setPrompt("")
+			setError(null)
+			return true
+		} catch {
+			return false
+		}
+	}, [])
+
+	useEffect(() => {
+		try {
+			const savedId = window.localStorage.getItem(ACTIVE_CONVERSATION_KEY)
+			if (savedId) {
+				setActiveConversationId(savedId)
+				void loadThread(savedId)
+			}
+		} catch {}
+		const onOpenConversation = (event: Event) => {
+			const id = (event as CustomEvent<{ id?: string }>).detail?.id
+			if (!id) return
+			setActiveConversationId(id)
+			try {
+				window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, id)
+			} catch {}
+			void loadThread(id)
+		}
+		window.addEventListener("corridor-openui-conversation", onOpenConversation)
+		return () => window.removeEventListener("corridor-openui-conversation", onOpenConversation)
+	}, [loadThread])
 
 	useEffect(() => {
 		const saved = readCachedState()
@@ -202,6 +276,29 @@ export function OpenUILiveView({
 			const controller = new AbortController()
 			abortRef.current = controller
 
+			// Ensure every prompt belongs to a saved conversation (created on first send).
+			let convId = activeConversationId
+			if (!convId) {
+				try {
+					const cres = await fetch("/api/openui/conversations", {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ title: nextPrompt.slice(0, 64) }),
+					})
+					if (cres.ok) {
+						const cdata = (await cres.json()) as { conversation?: { id: string; title?: string } }
+						convId = cdata.conversation?.id ?? null
+						if (convId) {
+							setActiveConversationId(convId)
+							setActiveConversationTitle(cdata.conversation?.title ?? nextPrompt.slice(0, 64))
+							try {
+								window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, convId)
+							} catch {}
+						}
+					}
+				} catch {}
+			}
+
 			setError(null)
 			setIsStreaming(true)
 			if (outputMode === "chat") {
@@ -225,6 +322,7 @@ export function OpenUILiveView({
 						mode,
 						outputMode,
 						caseId: overrideCaseId !== undefined ? (overrideCaseId || undefined) : (selectedCaseId || undefined),
+						conversationId: convId || undefined,
 						appContext: {
 							openuiActionLog: actionLog,
 							terminalEvents: terminalEvents.slice(-100),
@@ -291,6 +389,9 @@ export function OpenUILiveView({
 						}
 					}
 				}
+				if (convId && !controller.signal.aborted) {
+					await loadThread(convId)
+				}
 			} catch (err) {
 				if ((err as { name?: string })?.name === "AbortError") return
 				setError(err instanceof Error ? err.message : String(err))
@@ -298,7 +399,7 @@ export function OpenUILiveView({
 				setIsStreaming(false)
 			}
 		},
-		[selectedCaseId],
+		[selectedCaseId, activeConversationId, loadThread],
 	)
 
 	// Auto-stream only when no saved session state exists yet
@@ -323,6 +424,36 @@ export function OpenUILiveView({
 			setViewMode("raw")
 		}
 	}
+
+	const handleNewChat = useCallback(async () => {
+		abortRef.current?.abort()
+		let newId: string | null = null
+		try {
+			const res = await fetch("/api/openui/conversations", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ title: "New chat" }),
+			})
+			if (res.ok) {
+				const data = (await res.json()) as { conversation?: { id: string; title?: string } }
+				newId = data.conversation?.id ?? null
+				if (newId) {
+					setActiveConversationTitle(data.conversation?.title ?? "New chat")
+					try {
+						window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, newId)
+					} catch {}
+				}
+			}
+		} catch {}
+		setActiveConversationId(newId)
+		setTurns([])
+		setPrompt("")
+		setOpenuiResponse("")
+		setRawText("")
+		setThinkingText("")
+		setError(null)
+		setResolvedCaseId("")
+	}, [])
 
 	const handleOpenUIAction = useCallback(
 		async (event: ActionEvent) => {
@@ -439,6 +570,67 @@ export function OpenUILiveView({
 		[activeCaseId, casesMap, onOpenInspector, onOpenVault, onResolveBreakpoint, resolvedCaseId, selectedCaseId],
 	)
 
+	const openuiToolProvider: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
+		get_selected_case: async (args) => {
+			const response = await fetch("/api/history", { cache: "no-store" })
+			if (!response.ok) throw new Error(`Could not load cases (${response.status}).`)
+			const history = await response.json() as { cases?: Array<Record<string, unknown> & { caseId?: string }> }
+			const caseId = String(args.caseId ?? selectedCaseId ?? activeCaseId ?? "")
+			return history.cases?.find((item) => item.caseId === caseId) ?? null
+		},
+		list_cases: async () => {
+			const response = await fetch("/api/history", { cache: "no-store" })
+			if (!response.ok) throw new Error(`Could not load cases (${response.status}).`)
+			const history = await response.json() as { cases?: unknown[]; queueStats?: unknown }
+			return { cases: history.cases ?? [], queue: history.queueStats ?? null }
+		},
+		query_cases: async (args) => {
+			const response = await fetch("/api/history", { cache: "no-store" })
+			if (!response.ok) throw new Error(`Could not load cases (${response.status}).`)
+			const history = await response.json() as { cases?: Array<Record<string, unknown> & { caseId?: string }> }
+			const text = String(args.text ?? args.corridor ?? "").toLowerCase()
+			const currency = String(args.currency ?? "").toUpperCase()
+			const limit = Math.min(Math.max(Number(args.limit ?? 20) || 20, 1), 50)
+			let cases = history.cases ?? []
+			if (text) cases = cases.filter((c) => JSON.stringify(c).toLowerCase().includes(text))
+			if (currency) cases = cases.filter((c) => JSON.stringify(c).toUpperCase().includes(`"${currency}"`))
+			return cases.slice(0, limit).map((c) => {
+				const invoice = (c.invoice ?? {}) as Record<string, any>
+				const wire = (c.wire ?? {}) as Record<string, any>
+				const srcCur = invoice.expectedAmount?.currency ?? wire.instructedAmount?.currency ?? "?"
+				const dstCur = wire.settledAmount?.currency ?? srcCur
+				return {
+					caseId: c.caseId,
+					title: c.title,
+					corridor: `${srcCur} → ${dstCur}`,
+					invoiced: invoice.expectedAmount ?? null,
+					settled: wire.settledAmount ?? null,
+				}
+			})
+		},
+		get_case_trace: async (args) => {
+			const response = await fetch("/api/history", { cache: "no-store" })
+			if (!response.ok) throw new Error(`Could not load trace (${response.status}).`)
+			const history = await response.json() as { cases?: Array<Record<string, unknown> & { caseId?: string }> }
+			const caseId = String(args.caseId ?? selectedCaseId ?? activeCaseId ?? "")
+			const selected = history.cases?.find((item) => item.caseId === caseId)
+			return selected?.trajectory ?? []
+		},
+		flag_fee: async (args) => {
+			const response = await fetch("/api/openui/fee-flags", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) })
+			const result = await response.json().catch(() => null)
+			if (!response.ok) throw new Error(result?.error || `Could not save fee flag (${response.status}).`)
+			return result
+		},
+		resolve_breakpoint: async (args) => {
+			const caseId = String(args.caseId ?? "")
+			const response = await fetch(`/api/breakpoints/${encodeURIComponent(caseId)}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approvalId: args.approvalId, decision: args.decision, reason: args.reason }) })
+			const result = await response.json().catch(() => null)
+			if (!response.ok) throw new Error(result?.error || `Could not save settlement decision (${response.status}).`)
+			return result
+		},
+	}
+
 	const seenIds = new Set<string>()
 	const availableCases = caseOrder
 		.map((id) => casesMap[id])
@@ -475,6 +667,15 @@ export function OpenUILiveView({
 						/>
 						<div className="mt-3 flex flex-wrap items-center justify-between gap-2">
 							<div className="flex items-center gap-2">
+								<button
+									type="button"
+									onClick={() => void handleNewChat()}
+									title="Start a new conversation"
+									className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#243642] bg-[#080d12] px-3 text-xs font-bold text-[#c7d3d6] transition-colors hover:border-[#75e4c7] hover:text-white"
+								>
+									<Plus className="h-3.5 w-3.5" />
+									New chat
+								</button>
 								{availableCases.length > 0 && (
 									<SelectBox
 										value={selectedCaseId}
@@ -583,6 +784,49 @@ export function OpenUILiveView({
 				</div>
 			</div>
 
+			{/* Saved conversation thread: finished turns never disappear */}
+			{turns.length > 0 && (
+				<div className="space-y-4">
+					{activeConversationTitle && <div className="text-[11px] font-bold text-[#81949a]">{activeConversationTitle}</div>}
+					{turns.map((turn) => (
+						<div key={turn.id} className="space-y-2">
+							{turn.userText && (
+								<div className="flex justify-end">
+									<div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-[#0d2725] px-3.5 py-2.5 text-xs leading-relaxed text-[#d9f2e7]">
+										{turn.userText}
+										{turn.caseId && <div className="mt-1 font-mono text-[9px] text-[#75e4c7]">{turn.caseId}</div>}
+									</div>
+								</div>
+							)}
+							<div>
+								<div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#81949a]">
+									Assistant{turn.createdAt ? ` · ${new Date(turn.createdAt).toLocaleString()}` : ""}
+								</div>
+								{turn.assistantText ? (
+									turn.viewMode === "raw" ? (
+										<MarkdownContent markdown={turn.assistantText} />
+									) : turn.viewMode === "source" ? (
+										<pre className="max-h-64 overflow-auto rounded-xl border border-[#1c2a33] bg-[#060a0e] p-3 font-mono text-[10px] leading-relaxed text-[#a8bcc3]">{turn.assistantText}</pre>
+									) : (
+										<Renderer
+											library={corridorOpenUILibrary}
+											toolProvider={openuiToolProvider}
+											response={turn.assistantText}
+											isStreaming={false}
+											onAction={(evt) => {
+												void handleOpenUIAction(evt)
+											}}
+										/>
+									)
+								) : (
+									<p className="text-[11px] text-[#81949a]">No response was saved for this message.</p>
+								)}
+							</div>
+						</div>
+					))}
+				</div>
+			)}
+
 			{/* Error Banner */}
 			{error && (
 				<div className="rounded-xl border border-red-500/40 bg-red-950/40 px-4 py-3 text-xs text-red-200">
@@ -645,66 +889,7 @@ export function OpenUILiveView({
 						)}
 						<Renderer
 							library={corridorOpenUILibrary}
-							toolProvider={{
-								get_selected_case: async (args) => {
-									const response = await fetch("/api/history", { cache: "no-store" })
-									if (!response.ok) throw new Error(`Could not load cases (${response.status}).`)
-									const history = await response.json() as { cases?: Array<Record<string, unknown> & { caseId?: string }> }
-									const caseId = String(args.caseId ?? selectedCaseId ?? activeCaseId ?? "")
-									return history.cases?.find((item) => item.caseId === caseId) ?? null
-								},
-								list_cases: async () => {
-									const response = await fetch("/api/history", { cache: "no-store" })
-									if (!response.ok) throw new Error(`Could not load cases (${response.status}).`)
-									const history = await response.json() as { cases?: unknown[]; queueStats?: unknown }
-									return { cases: history.cases ?? [], queue: history.queueStats ?? null }
-								},
-								query_cases: async (args) => {
-									const response = await fetch("/api/history", { cache: "no-store" })
-									if (!response.ok) throw new Error(`Could not load cases (${response.status}).`)
-									const history = await response.json() as { cases?: Array<Record<string, unknown> & { caseId?: string }> }
-									const text = String(args.text ?? args.corridor ?? "").toLowerCase()
-									const currency = String(args.currency ?? "").toUpperCase()
-									const limit = Math.min(Math.max(Number(args.limit ?? 20) || 20, 1), 50)
-									let cases = history.cases ?? []
-									if (text) cases = cases.filter((c) => JSON.stringify(c).toLowerCase().includes(text))
-									if (currency) cases = cases.filter((c) => JSON.stringify(c).toUpperCase().includes(`"${currency}"`))
-									return cases.slice(0, limit).map((c) => {
-										const invoice = (c.invoice ?? {}) as Record<string, any>
-										const wire = (c.wire ?? {}) as Record<string, any>
-										const srcCur = invoice.expectedAmount?.currency ?? wire.instructedAmount?.currency ?? "?"
-										const dstCur = wire.settledAmount?.currency ?? srcCur
-										return {
-											caseId: c.caseId,
-											title: c.title,
-											corridor: `${srcCur} → ${dstCur}`,
-											invoiced: invoice.expectedAmount ?? null,
-											settled: wire.settledAmount ?? null,
-										}
-									})
-								},
-								get_case_trace: async (args) => {
-									const response = await fetch("/api/history", { cache: "no-store" })
-									if (!response.ok) throw new Error(`Could not load trace (${response.status}).`)
-									const history = await response.json() as { cases?: Array<Record<string, unknown> & { caseId?: string }> }
-									const caseId = String(args.caseId ?? selectedCaseId ?? activeCaseId ?? "")
-									const selected = history.cases?.find((item) => item.caseId === caseId)
-									return selected?.trajectory ?? []
-								},
-								flag_fee: async (args) => {
-									const response = await fetch("/api/openui/fee-flags", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) })
-									const result = await response.json().catch(() => null)
-									if (!response.ok) throw new Error(result?.error || `Could not save fee flag (${response.status}).`)
-									return result
-								},
-								resolve_breakpoint: async (args) => {
-									const caseId = String(args.caseId ?? "")
-									const response = await fetch(`/api/breakpoints/${encodeURIComponent(caseId)}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approvalId: args.approvalId, decision: args.decision, reason: args.reason }) })
-									const result = await response.json().catch(() => null)
-									if (!response.ok) throw new Error(result?.error || `Could not save settlement decision (${response.status}).`)
-									return result
-								},
-							}}
+							toolProvider={openuiToolProvider}
 							onError={(errors) => {
 								if (errors.length === 0) {
 									if (!isStreaming) setError(null)

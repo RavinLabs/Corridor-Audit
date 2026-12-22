@@ -401,4 +401,27 @@ CREATE TABLE IF NOT EXISTS local_users (
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS openui_conversations (
+	id TEXT PRIMARY KEY,
+	workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+	title TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS openui_messages (
+	id TEXT PRIMARY KEY,
+	conversation_id TEXT NOT NULL REFERENCES openui_conversations(id) ON DELETE CASCADE,
+	workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+	role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+	content TEXT NOT NULL,
+	view_mode TEXT NOT NULL DEFAULT 'ui',
+	case_id TEXT,
+	seq INTEGER NOT NULL,
+	created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_openui_messages_conversation ON openui_messages(conversation_id, seq);
+CREATE INDEX IF NOT EXISTS idx_openui_conversations_updated ON openui_conversations(workspace_id, updated_at DESC);
 `

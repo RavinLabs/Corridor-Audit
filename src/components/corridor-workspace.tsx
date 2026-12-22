@@ -9,6 +9,7 @@ import {
 	Download,
 	FileUp,
 	Flag,
+	History,
 	LogOut,
 	Moon,
 	PanelLeftClose,
@@ -66,6 +67,7 @@ import {
 import { InboundSourcesView } from "./inbound-sources-view"
 import { CaseQueuePanel, LiveRunConsole, RunTracePanel } from "./live-run-console"
 import { OpenUILiveView } from "./openui-live-view"
+import { OpenUIHistoryView } from "./openui-history-view"
 import { RawVaultView } from "./raw-vault-view"
 import { RightPanelStartView, RightPanelTabBar, type InspectorTabId } from "./right-panel-chrome"
 import { type SettingsSection, SettingsView } from "./settings-view"
@@ -1237,6 +1239,7 @@ export function CorridorWorkspace({
 							{ id: "inbound" as const, label: "Data Sources", icon: FileUp },
 							{ id: "vault" as const, label: "Raw Data Vault", icon: Database },
 							{ id: "summary" as const, label: "Corridor Summary", icon: BarChart3 },
+							{ id: "history" as const, label: "History", icon: History },
 						].map((item) => {
 							const Icon = item.icon
 							const active = view === item.id
@@ -1461,6 +1464,7 @@ export function CorridorWorkspace({
 								{ id: "inbound" as const, label: "Sources" },
 								{ id: "vault" as const, label: "Vault" },
 								{ id: "summary" as const, label: "Summary" },
+								{ id: "history" as const, label: "History" },
 								{ id: "settings" as const, label: "Settings" },
 							].map((item) => <button key={item.id} type="button" onClick={() => navigateToView(item.id)} className={cn("shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold", view === item.id ? "bg-[#121c24] text-white" : "text-[#81949a] hover:bg-[#101820]")}>{item.label}</button>)}
 						</nav>
@@ -1549,6 +1553,17 @@ export function CorridorWorkspace({
 						/>
 					)}
 
+					{view === "history" && (
+						<OpenUIHistoryView
+							onOpenConversation={(id) => {
+								try {
+									window.localStorage.setItem("corridor-openui-active-conversation-v1", id)
+								} catch {}
+								window.dispatchEvent(new CustomEvent("corridor-openui-conversation", { detail: { id } }))
+								navigateToView("openui")
+							}}
+						/>
+					)}
 					{view === "settings" && (
 						<SettingsView
 							currentProvider={provider}

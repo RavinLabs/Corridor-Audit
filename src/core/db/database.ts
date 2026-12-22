@@ -89,6 +89,27 @@ export interface WorkspaceAuditEvent extends Omit<WorkspaceAuditEventInput, "met
 	eventHash: string
 }
 
+export interface OpenUIConversationRecord {
+	id: string
+	workspaceId: string
+	title: string
+	createdAt: string
+	updatedAt: string
+	messageCount: number
+}
+
+export interface OpenUIMessageRecord {
+	id: string
+	conversationId: string
+	workspaceId: string
+	role: "user" | "assistant"
+	content: string
+	viewMode: string
+	caseId: string | null
+	seq: number
+	createdAt: string
+}
+
 export const MAX_CASE_ATTEMPTS = 3
 
 export class TeamMemberConflictError extends Error {
@@ -507,6 +528,124 @@ export class CorridorDatabase {
 			const pending = JSON.parse(row.pending_json_encrypted ? decryptSecret(row.pending_json) : row.pending_json) as PendingBreakpointDecision
 			return { ...pending, approvalId: row.id, createdAt: pending.createdAt || row.requested_at }
 		})
+	}
+
+	createOpenUIConversation(workspaceId: string = DEFAULT_WORKSPACE_ID, title?: string): OpenUIConversationRecord {
+		const now = new Date().toISOString()
+		const id = randomUUID()
+		const cleanTitle = title?.trim().slice(0, 120) || "New chat"
+		this.db
+			.prepare(`INSERT INTO openui_conversations (id, workspace_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
+			.run(id, workspaceId, cleanTitle, now, now)
+		return { id, workspaceId, title: cleanTitle, createdAt: now, updatedAt: now, messageCount: 0 }
+	}
+
+	getOpenUIConversation(id: string, workspaceId: string = DEFAULT_WORKSPACE_ID): OpenUIConversationRecord | null {
+		const row = this.db
+			.prepare(
+				`SELECT c.id, c.workspace_id, c.title, c.created_at, c.updated_at,
+					(SELECT COUNT(*) FROM openui_messages m WHERE m.conversation_id = c.id) AS message_count
+				FROM openui_conversations c WHERE c.id = ? AND c.workspace_id = ?`,
+			)
+			.get(id, workspaceId) as
+			| { id: string; workspace_id: string; title: string; created_at: string; updated_at: string; message_count: number }
+			| undefined
+		if (!row) return null
+		return { id: row.id, workspaceId: row.workspace_id, title: row.title, createdAt: row.created_at, updatedAt: row.updated_at, messageCount: Number(row.message_count) }
+	}
+
+	listOpenUIConversations(workspaceId: string = DEFAULT_WORKSPACE_ID): OpenUIConversationRecord[] {
+		const rows = this.db
+			.prepare(
+				`SELECT c.id, c.workspace_id, c.title, c.created_at, c.updated_at,
+					(SELECT COUNT(*) FROM openui_messages m WHERE m.conversation_id = c.id) AS message_count
+				FROM openui_conversations c WHERE c.workspace_id = ? ORDER BY c.updated_at DESC, c.rowid DESC`,
+			)
+			.all(workspaceId) as Array<{ id: string; workspace_id: string; title: string; created_at: string; updated_at: string; message_count: number }>
+		return rows.map((row) => ({
+			id: row.id,
+			workspaceId: row.workspace_id,
+			title: row.title,
+			createdAt: row.created_at,
+			updatedAt: row.updated_at,
+			messageCount: Number(row.message_count),
+		}))
+	}
+
+	appendOpenUIMessage(params: {
+		conversationId: string
+		role: "user" | "assistant"
+		content: string
+		viewMode?: string
+		caseId?: string | null
+		workspaceId?: string
+	}): OpenUIMessageRecord | null {
+		const workspaceId = params.workspaceId || DEFAULT_WORKSPACE_ID
+		return this.transaction(() => {
+			const conversation = this.getOpenUIConversation(params.conversationId, workspaceId)
+			if (!conversation) return null
+			const now = new Date().toISOString()
+			const seqRow = this.db
+				.prepare(`SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq FROM openui_messages WHERE conversation_id = ?`)
+				.get(params.conversationId) as { next_seq: number }
+			const seq = Number(seqRow.next_seq)
+			const id = randomUUID()
+			const viewMode = params.viewMode || "ui"
+			this.db
+				.prepare(
+					`INSERT INTO openui_messages (id, conversation_id, workspace_id, role, content, view_mode, case_id, seq, created_at)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				)
+				.run(id, params.conversationId, workspaceId, params.role, params.content, viewMode, params.caseId || null, seq, now)
+			const title =
+				params.role === "user" && conversation.title === "New chat"
+					? params.content.trim().replace(/\s+/g, " ").slice(0, 64) || conversation.title
+					: conversation.title
+			this.db
+				.prepare(`UPDATE openui_conversations SET updated_at = ?, title = ? WHERE id = ? AND workspace_id = ?`)
+				.run(now, title, params.conversationId, workspaceId)
+			return {
+				id,
+				conversationId: params.conversationId,
+				workspaceId,
+				role: params.role,
+				content: params.content,
+				viewMode,
+				caseId: params.caseId || null,
+				seq,
+				createdAt: now,
+			}
+		})
+	}
+
+	listOpenUIMessages(conversationId: string, workspaceId: string = DEFAULT_WORKSPACE_ID, limit = 200): OpenUIMessageRecord[] {
+		const rows = this.db
+			.prepare(
+				`SELECT id, conversation_id, workspace_id, role, content, view_mode, case_id, seq, created_at
+				FROM openui_messages WHERE conversation_id = ? AND workspace_id = ? ORDER BY seq ASC LIMIT ?`,
+			)
+			.all(conversationId, workspaceId, Math.min(Math.max(limit, 1), 500)) as Array<{
+			id: string
+			conversation_id: string
+			workspace_id: string
+			role: "user" | "assistant"
+			content: string
+			view_mode: string
+			case_id: string | null
+			seq: number
+			created_at: string
+		}>
+		return rows.map((row) => ({
+			id: row.id,
+			conversationId: row.conversation_id,
+			workspaceId: row.workspace_id,
+			role: row.role,
+			content: row.content,
+			viewMode: row.view_mode,
+			caseId: row.case_id,
+			seq: Number(row.seq),
+			createdAt: row.created_at,
+		}))
 	}
 
 	resolvePendingApproval(params: {
