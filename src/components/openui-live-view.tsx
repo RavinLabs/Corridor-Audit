@@ -2,15 +2,20 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import {
+	Archive,
+	ArchiveRestore,
+	Check,
 	CheckCircle2,
 	Code2,
 	Flame,
 	History,
 	MessageSquareText,
+	Pencil,
 	Play,
 	Plus,
 	Send,
 	Square,
+	Trash2,
 	X,
 	Zap,
 } from "lucide-react"
@@ -55,6 +60,8 @@ interface ConversationTurn {
 interface ConversationListItem {
 	id: string
 	title: string
+	archived?: boolean
+	archivedAt?: string | null
 	createdAt: string
 	updatedAt: string
 	messageCount: number
@@ -144,6 +151,8 @@ export function OpenUILiveView({
 	const streamOutputModeRef = useRef<"openui" | "chat">("openui")
 	const [historyOpen, setHistoryOpen] = useState(false)
 	const [conversations, setConversations] = useState<ConversationListItem[]>([])
+	const [renamingId, setRenamingId] = useState<string | null>(null)
+	const [renameText, setRenameText] = useState("")
 	const drawerAnchorRef = useRef<HTMLSpanElement>(null)
 	const [asideHeight, setAsideHeight] = useState<number | undefined>(undefined)
 	const abortRef = useRef<AbortController | null>(null)
@@ -719,6 +728,168 @@ export function OpenUILiveView({
 		},
 	}
 
+	const commitRename = async (id: string) => {
+		const title = renameText.trim()
+		setRenamingId(null)
+		if (!title) return
+		try {
+			const res = await fetch(`/api/openui/conversations/${encodeURIComponent(id)}`, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ title }),
+			})
+			if (res.ok) {
+				setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)))
+				if (id === activeConversationId) setActiveConversationTitle(title)
+			}
+		} catch {}
+	}
+
+	const setConversationArchived = async (c: ConversationListItem, archived: boolean) => {
+		try {
+			const res = await fetch(`/api/openui/conversations/${encodeURIComponent(c.id)}`, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ archived }),
+			})
+			if (res.ok) {
+				setConversations((prev) =>
+					prev.map((x) => (x.id === c.id ? { ...x, archived, archivedAt: archived ? new Date().toISOString() : null } : x)),
+				)
+			}
+		} catch {}
+	}
+
+	const deleteConversation = async (c: ConversationListItem) => {
+		if (!window.confirm(`Delete "${c.title}" permanently? This cannot be undone.`)) return
+		try {
+			const res = await fetch(`/api/openui/conversations/${encodeURIComponent(c.id)}`, { method: "DELETE" })
+			if (!res.ok) return
+		} catch {
+			return
+		}
+		setConversations((prev) => prev.filter((x) => x.id !== c.id))
+		if (c.id === activeConversationId) {
+			setActiveConversationId(null)
+			setActiveConversationTitle("")
+			setTurns([])
+			setOpenuiResponse("")
+			setRawText("")
+			setThinkingText("")
+			setPrompt("")
+			setCheckpoint(null)
+			checkpointIdRef.current = ""
+			try {
+				window.localStorage.removeItem(ACTIVE_CONVERSATION_KEY)
+			} catch {}
+		}
+	}
+
+	const archivedConversations = conversations
+		.filter((c) => c.archived)
+		.sort((x, y) => (y.archivedAt ?? "").localeCompare(x.archivedAt ?? ""))
+
+	const renderConversationRow = (c: ConversationListItem, archived: boolean) => (
+		<div
+			key={c.id}
+			className={cn(
+				"flex w-full items-center gap-1 rounded-lg border px-2.5 py-2 transition-colors",
+				c.id === activeConversationId
+					? "border-[#75e4c7] bg-[#0d2725]"
+					: "border-[#1c2a33] bg-[#080d12] hover:border-[#2e4856]",
+			)}
+		>
+			{renamingId === c.id ? (
+				<>
+					<input
+						autoFocus
+						value={renameText}
+						onChange={(e) => setRenameText(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter") void commitRename(c.id)
+							else if (e.key === "Escape") setRenamingId(null)
+						}}
+						onBlur={() => void commitRename(c.id)}
+						aria-label="Conversation title"
+						className="min-w-0 flex-1 rounded-md border border-[#2e4856] bg-[#080d12] px-2 py-1 text-[11px] text-[#e3edef] outline-none focus:border-[#75e4c7]"
+					/>
+					<button
+						type="button"
+						onClick={() => void commitRename(c.id)}
+						aria-label="Save name"
+						title="Save name"
+						className="shrink-0 rounded-md p-1 text-[#75e4c7] transition-colors hover:bg-[#101820]"
+					>
+						<Check className="h-3 w-3" />
+					</button>
+				</>
+			) : (
+				<>
+					<button
+						type="button"
+						onClick={() => {
+							setActiveConversationId(c.id)
+							try {
+								window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, c.id)
+							} catch {}
+							void loadThread(c.id)
+						}}
+						className="min-w-0 flex-1 text-left"
+					>
+						<span className="block truncate text-[11px] font-bold text-[#e3edef]">{c.title}</span>
+						<span className="mt-0.5 block text-[9.5px] text-[#81949a]">
+							{c.messageCount} messages · {new Date(c.updatedAt).toLocaleString()}
+						</span>
+					</button>
+					<span className="flex shrink-0 items-center gap-0.5">
+						<button
+							type="button"
+							onClick={() => {
+								setRenameText(c.title)
+								setRenamingId(c.id)
+							}}
+							aria-label="Rename conversation"
+							title="Rename"
+							className="rounded-md p-1 text-[#81949a] transition-colors hover:bg-[#101820] hover:text-white"
+						>
+							<Pencil className="h-3 w-3" />
+						</button>
+						{archived ? (
+							<button
+								type="button"
+								onClick={() => void setConversationArchived(c, false)}
+								aria-label="Restore to history"
+								title="Restore to history"
+								className="rounded-md p-1 text-[#81949a] transition-colors hover:bg-[#101820] hover:text-white"
+							>
+								<ArchiveRestore className="h-3 w-3" />
+							</button>
+						) : (
+							<button
+								type="button"
+								onClick={() => void setConversationArchived(c, true)}
+								aria-label="Archive conversation"
+								title="Archive"
+								className="rounded-md p-1 text-[#81949a] transition-colors hover:bg-[#101820] hover:text-white"
+							>
+								<Archive className="h-3 w-3" />
+							</button>
+						)}
+						<button
+							type="button"
+							onClick={() => void deleteConversation(c)}
+							aria-label="Delete permanently"
+							title="Delete permanently"
+							className="rounded-md p-1 text-[#81949a] transition-colors hover:bg-[#101820] hover:text-red-300"
+						>
+							<Trash2 className="h-3 w-3" />
+						</button>
+					</span>
+				</>
+			)}
+		</div>
+	)
+
 	const seenIds = new Set<string>()
 	const availableCases = caseOrder
 		.map((id) => casesMap[id])
@@ -760,39 +931,24 @@ export function OpenUILiveView({
 					{conversations.length === 0 ? (
 						<p className="text-[11px] leading-relaxed text-[#81949a]">No saved conversations yet. Ask anything and it will be saved here.</p>
 					) : (
-						(["Today", "Previous 7 days", "Older than a week"] as const).map((label) => {
-							const items = conversations.filter((c) => groupConversationLabel(c.updatedAt) === label)
-							if (items.length === 0) return null
-							return (
-								<div key={label} className="space-y-1.5">
-									<div className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#81949a]">{label}</div>
-									{items.map((c) => (
-										<button
-											key={c.id}
-											type="button"
-											onClick={() => {
-												setActiveConversationId(c.id)
-												try {
-													window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, c.id)
-												} catch {}
-												void loadThread(c.id)
-											}}
-											className={cn(
-												"w-full rounded-lg border px-2.5 py-2 text-left transition-colors",
-												c.id === activeConversationId
-													? "border-[#75e4c7] bg-[#0d2725]"
-													: "border-[#1c2a33] bg-[#080d12] hover:border-[#2e4856]",
-											)}
-										>
-											<span className="block truncate text-[11px] font-bold text-[#e3edef]">{c.title}</span>
-											<span className="mt-0.5 block text-[9.5px] text-[#81949a]">
-												{c.messageCount} messages · {new Date(c.updatedAt).toLocaleString()}
-											</span>
-										</button>
-									))}
+						<>
+							{(["Today", "Previous 7 days", "Older than a week"] as const).map((label) => {
+								const items = conversations.filter((c) => !c.archived && groupConversationLabel(c.updatedAt) === label)
+								if (items.length === 0) return null
+								return (
+									<div key={label} className="space-y-1.5">
+										<div className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#81949a]">{label}</div>
+										{items.map((c) => renderConversationRow(c, false))}
+									</div>
+								)
+							})}
+							{archivedConversations.length > 0 && (
+								<div className="space-y-1.5">
+									<div className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#81949a]">Archived</div>
+									{archivedConversations.map((c) => renderConversationRow(c, true))}
 								</div>
-							)
-						})
+							)}
+						</>
 					)}
 					</div>
 				</aside>

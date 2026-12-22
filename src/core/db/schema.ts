@@ -406,6 +406,8 @@ CREATE TABLE IF NOT EXISTS openui_conversations (
 	id TEXT PRIMARY KEY,
 	workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
 	title TEXT NOT NULL,
+	archived INTEGER NOT NULL DEFAULT 0,
+	archived_at TEXT,
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );

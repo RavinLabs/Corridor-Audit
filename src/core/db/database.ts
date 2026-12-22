@@ -93,6 +93,8 @@ export interface OpenUIConversationRecord {
 	id: string
 	workspaceId: string
 	title: string
+	archived: boolean
+	archivedAt: string | null
 	createdAt: string
 	updatedAt: string
 	messageCount: number
@@ -189,6 +191,14 @@ export class CorridorDatabase {
 		this.ensureWorkspaceTaxPolicies()
 		this.ensureWorkspaceReviewPolicies()
 		this.ensureReviewApprovalEvidenceColumns()
+		this.ensureOpenUIConversationArchiveColumns()
+	}
+
+	private ensureOpenUIConversationArchiveColumns(): void {
+		const columns = this.db.prepare("PRAGMA table_info(openui_conversations)").all() as Array<{ name: string }>
+		const existing = new Set(columns.map((column) => column.name))
+		if (!existing.has("archived")) this.db.exec("ALTER TABLE openui_conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+		if (!existing.has("archived_at")) this.db.exec("ALTER TABLE openui_conversations ADD COLUMN archived_at TEXT")
 	}
 
 	appendWorkspaceAuditEvent(input: WorkspaceAuditEventInput): WorkspaceAuditEvent {
@@ -549,37 +559,48 @@ export class CorridorDatabase {
 		this.db
 			.prepare(`INSERT INTO openui_conversations (id, workspace_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
 			.run(id, workspaceId, cleanTitle, now, now)
-		return { id, workspaceId, title: cleanTitle, createdAt: now, updatedAt: now, messageCount: 0 }
+		return { id, workspaceId, title: cleanTitle, archived: false, archivedAt: null, createdAt: now, updatedAt: now, messageCount: 0 }
 	}
 
 	getOpenUIConversation(id: string, workspaceId: string = DEFAULT_WORKSPACE_ID): OpenUIConversationRecord | null {
 		const row = this.db
 			.prepare(
-				`SELECT c.id, c.workspace_id, c.title, c.created_at, c.updated_at,
+				`SELECT c.id, c.workspace_id, c.title, c.archived, c.archived_at, c.created_at, c.updated_at,
 					(SELECT COUNT(*) FROM openui_messages m WHERE m.conversation_id = c.id) AS message_count
 				FROM openui_conversations c WHERE c.id = ? AND c.workspace_id = ?`,
 			)
 			.get(id, workspaceId) as
-			| { id: string; workspace_id: string; title: string; created_at: string; updated_at: string; message_count: number }
+			| { id: string; workspace_id: string; title: string; archived: number; archived_at: string | null; created_at: string; updated_at: string; message_count: number }
 			| undefined
 		if (!row) return null
-		return { id: row.id, workspaceId: row.workspace_id, title: row.title, createdAt: row.created_at, updatedAt: row.updated_at, messageCount: Number(row.message_count) }
+		return {
+			id: row.id,
+			workspaceId: row.workspace_id,
+			title: row.title,
+			archived: Boolean(row.archived),
+			archivedAt: row.archived_at ?? null,
+			createdAt: row.created_at,
+			updatedAt: row.updated_at,
+			messageCount: Number(row.message_count),
+		}
 	}
 
 	listOpenUIConversations(workspaceId: string = DEFAULT_WORKSPACE_ID): OpenUIConversationRecord[] {
 		const rows = this.db
 			.prepare(
-				`SELECT c.id, c.workspace_id, c.title, c.created_at, c.updated_at,
+				`SELECT c.id, c.workspace_id, c.title, c.archived, c.archived_at, c.created_at, c.updated_at,
 					(SELECT COUNT(*) FROM openui_messages m WHERE m.conversation_id = c.id) AS message_count
 				FROM openui_conversations c WHERE c.workspace_id = ? ORDER BY c.updated_at DESC, c.rowid DESC`,
 			)
-			.all(workspaceId) as Array<{ id: string; workspace_id: string; title: string; created_at: string; updated_at: string; message_count: number }>
+			.all(workspaceId) as Array<{ id: string; workspace_id: string; title: string; archived: number; archived_at: string | null; created_at: string; updated_at: string; message_count: number }>
 		return rows.map((row) => ({
 			id: row.id,
 			workspaceId: row.workspace_id,
 			title: row.title,
 			createdAt: row.created_at,
 			updatedAt: row.updated_at,
+			archived: Boolean(row.archived),
+			archivedAt: row.archived_at ?? null,
 			messageCount: Number(row.message_count),
 		}))
 	}
@@ -744,6 +765,37 @@ export class CorridorDatabase {
 
 	deleteOpenUICheckpoint(id: string, workspaceId: string = DEFAULT_WORKSPACE_ID): void {
 		this.db.prepare(`DELETE FROM openui_checkpoints WHERE id = ? AND workspace_id = ?`).run(id, workspaceId)
+	}
+
+	renameOpenUIConversation(id: string, title: string, workspaceId: string = DEFAULT_WORKSPACE_ID): OpenUIConversationRecord | null {
+		const cleanTitle = title.trim().replace(/\s+/g, " ").slice(0, 120)
+		if (!cleanTitle) return null
+		const info = this.db
+			.prepare(`UPDATE openui_conversations SET title = ? WHERE id = ? AND workspace_id = ?`)
+			.run(cleanTitle, id, workspaceId)
+		if (Number((info as { changes?: number }).changes ?? 0) === 0) return null
+		return this.getOpenUIConversation(id, workspaceId)
+	}
+
+	archiveOpenUIConversation(
+		id: string,
+		archived: boolean,
+		workspaceId: string = DEFAULT_WORKSPACE_ID,
+	): OpenUIConversationRecord | null {
+		const info = this.db
+			.prepare(`UPDATE openui_conversations SET archived = ?, archived_at = ? WHERE id = ? AND workspace_id = ?`)
+			.run(archived ? 1 : 0, archived ? new Date().toISOString() : null, id, workspaceId)
+		if (Number((info as { changes?: number }).changes ?? 0) === 0) return null
+		return this.getOpenUIConversation(id, workspaceId)
+	}
+
+	deleteOpenUIConversationPermanently(id: string, workspaceId: string = DEFAULT_WORKSPACE_ID): boolean {
+		return this.transaction(() => {
+			this.db.prepare(`DELETE FROM openui_messages WHERE conversation_id = ? AND workspace_id = ?`).run(id, workspaceId)
+			this.db.prepare(`DELETE FROM openui_checkpoints WHERE conversation_id = ? AND workspace_id = ?`).run(id, workspaceId)
+			const info = this.db.prepare(`DELETE FROM openui_conversations WHERE id = ? AND workspace_id = ?`).run(id, workspaceId)
+			return Number((info as { changes?: number }).changes ?? 0) > 0
+		})
 	}
 
 	resolvePendingApproval(params: {
