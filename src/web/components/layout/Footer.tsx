@@ -145,15 +145,14 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-12 overflow-hidden rounded-2xl border border-lp-line bg-lp-elev">
-          <FooterGlow
-            text="CORRIDORAUDIT"
-            logoSrc="/logo.svg"
-            glowColor="var(--lp-accent)"
-            fontClassName="font-sans font-extrabold tracking-tight"
-          />
-        </div>
       </div>
+
+      <FooterGlow
+        text="CORRIDORAUDIT"
+        logoSrc="/logo.svg"
+        glowColor="var(--lp-accent)"
+        fontClassName="font-sans font-extrabold tracking-tight"
+      />
     </footer>
   );
 }
