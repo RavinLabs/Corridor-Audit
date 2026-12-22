@@ -902,7 +902,7 @@ export function OpenUILiveView({
 		})
 
 	return (
-		<div className="flex h-full w-full gap-4 pb-8">
+		<div className="flex h-full w-full gap-4">
 			{(historyOpen || historyClosing) && (
 				<aside
 					className={cn(
@@ -959,7 +959,7 @@ export function OpenUILiveView({
 				</aside>
 			)}
 			<div className="min-w-0 flex-1 overflow-y-auto">
-			<div className="mx-auto w-full max-w-6xl space-y-4">
+			<div className="mx-auto w-full max-w-6xl space-y-4 pb-3">
 			{/* Hero Header */}
 			<div className="sticky top-3 z-[4] rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5 shadow-xl">
 				{/* Composer inside banner: writing area on top, controls in the bottom row */}
