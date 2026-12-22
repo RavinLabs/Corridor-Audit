@@ -4,7 +4,7 @@ import { initCorridorOrchestrator } from "@/runtime/orchestrator"
 import { authorizeCorridorRequest, authorizedRequestWorkspaceId } from "@/core/security/authorization"
 import { PROVIDER_DEFAULTS, type ActiveProviderConfig } from "@/core/llm/providers"
 import type { SettlementCase, SourceRef } from "@/core/types"
-import { DEFAULT_WORKSPACE_ID, getCorridorDb } from "@/core/db/database"
+import { DEFAULT_WORKSPACE_ID, getCorridorDb, type OpenUICheckpointRecord } from "@/core/db/database"
 import { createStreamingParser, generateSystemPrompt, type ValidationError } from "@openuidev/lang-core"
 import OPENUI_LIBRARY_SPEC from "@/lib/openui-library-spec.json"
 
@@ -552,6 +552,27 @@ export async function POST(request: Request) {
 			conversationHistory = []
 		}
 	}
+	// Checkpoint for THIS run: created now, updated while streaming, kept on
+	// interruption/error, deleted on success. The previous run's checkpoint
+	// (if any) is loaded first so the model can resume from where it stopped.
+	let resumeCheckpoint: OpenUICheckpointRecord | null = null
+	let activeCheckpointId = ""
+	if (conversationValid) {
+		try {
+			const db = getCorridorDb()
+			resumeCheckpoint = db.getLatestOpenUICheckpoint(conversationId, conversationWorkspaceId)
+			const created = db.createOpenUICheckpoint({
+				conversationId,
+				viewMode: outputMode,
+				caseId: selectedId,
+				workspaceId: conversationWorkspaceId,
+			})
+			activeCheckpointId = created?.id ?? ""
+		} catch {}
+	}
+	const checkpointNote = resumeCheckpoint?.partialContent.trim()
+		? `\n\nSaved checkpoint ${resumeCheckpoint.id} (${resumeCheckpoint.status}) contains the partial previous response where work stopped:\n${resumeCheckpoint.partialContent.slice(0, 6000)}\nContinue from that exact point: keep everything before the cut-off point and complete only the missing remainder, returning the complete finished result in this one response.`
+		: ""
 	const contextPayload = {
 		userRequest: prompt,
 		selectedCaseId: selectedId,
@@ -575,6 +596,15 @@ export async function POST(request: Request) {
 		otherLoadedCases: analyses.filter((analysis) => analysis.caseId !== selectedId),
 		aggregates,
 		conversationHistory,
+		checkpoint: resumeCheckpoint && resumeCheckpoint.partialContent.trim()
+			? {
+					id: resumeCheckpoint.id,
+					status: resumeCheckpoint.status,
+					viewMode: resumeCheckpoint.viewMode,
+					caseId: resumeCheckpoint.caseId,
+					partialContent: resumeCheckpoint.partialContent.slice(0, 6000),
+				}
+			: null,
 		queueSummary: state?.queueStats ?? null,
 		pendingApprovals: pendingApprovals.map((approval) => ({ caseId: approval.caseId, toolName: approval.toolName, actionType: approval.actionType, createdAt: approval.createdAt })),
 		openuiActionLog: (body.appContext?.openuiActionLog ?? []).slice(-20),
@@ -588,6 +618,28 @@ export async function POST(request: Request) {
 			const send = (obj: Record<string, unknown>) => {
 				controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"))
 			}
+			const saveCheckpoint = (partial: string, status: string) => {
+				if (!activeCheckpointId) return
+				try {
+					getCorridorDb().updateOpenUICheckpoint({ id: activeCheckpointId, partialContent: partial, status, workspaceId: conversationWorkspaceId })
+				} catch {}
+			}
+			const clearCheckpoint = () => {
+				if (!activeCheckpointId) return
+				try {
+					const db = getCorridorDb()
+					db.deleteOpenUICheckpoint(activeCheckpointId, conversationWorkspaceId)
+					if (resumeCheckpoint) db.deleteOpenUICheckpoint(resumeCheckpoint.id, conversationWorkspaceId)
+				} catch {}
+				activeCheckpointId = ""
+			}
+			let lastCheckpointSave = 0
+			const maybeSaveCheckpoint = (partial: string) => {
+				const now = Date.now()
+				if (now - lastCheckpointSave < 2000) return
+				lastCheckpointSave = now
+				saveCheckpoint(partial, "running")
+			}
 
 			// First frame: metadata JSON line
 			send({
@@ -597,9 +649,12 @@ export async function POST(request: Request) {
 				caseId,
 				engine: "live-llm",
 				provider: providerLabel,
+				checkpointId: activeCheckpointId || undefined,
+				conversationId: conversationValid ? conversationId : undefined,
 			})
 
 			if (!hasLlmConfigured || !llmConfig) {
+				clearCheckpoint()
 				send({
 					type: "error",
 					message: "No LLM API key configured. Open Settings > Providers to add your API key (NVIDIA, OpenAI, Gemini, Groq, OpenRouter, Anthropic, or Ollama).",
@@ -610,6 +665,7 @@ export async function POST(request: Request) {
 			}
 
 			if (outputMode === "chat") {
+				let chatAccum = ""
 				try {
 					send({
 						type: "thinking",
@@ -618,9 +674,11 @@ export async function POST(request: Request) {
 					const fullChat = await streamFromLiveLLM(
 						llmConfig,
 						TYPICAL_CHAT_SYSTEM_PROMPT,
-						`User question: ${prompt}\n\nCase data JSON:\n${JSON.stringify(contextPayload, null, 2).slice(0, 9000)}\n\nWrite a clear plain-text answer comparing all relevant numbers and recommendations.`,
+						`User question: ${prompt}\n\nCase data JSON:\n${JSON.stringify(contextPayload, null, 2).slice(0, 9000)}\n\nWrite a clear plain-text answer comparing all relevant numbers and recommendations.${checkpointNote}`,
 						(delta) => {
+							chatAccum += delta
 							send({ type: "chat_delta", text: delta })
+							maybeSaveCheckpoint(chatAccum)
 						},
 						(thought) => {
 							send({ type: "thinking", text: thought })
@@ -643,12 +701,16 @@ export async function POST(request: Request) {
 								workspaceId: conversationWorkspaceId,
 							})
 						} catch {}
+						clearCheckpoint()
 					}
 				} catch (err) {
-					send({
-						type: "error",
-						message: `LLM request failed (${providerLabel}): ${err instanceof Error ? err.message : String(err)}`,
-					})
+					saveCheckpoint(chatAccum, "interrupted")
+					try {
+						send({
+							type: "error",
+							message: `LLM request failed (${providerLabel}): ${err instanceof Error ? err.message : String(err)}`,
+						})
+					} catch {}
 				}
 				send({ type: "done" })
 				controller.close()
@@ -664,7 +726,7 @@ export async function POST(request: Request) {
 				const historyNote = conversationHistory.length
 					? `\n\nConversation history is in contextPayload.conversationHistory (oldest to newest). Continue this same conversation: use earlier turns for context and do not repeat finished sections unless the user asks to redo them. If the user asks to change or extend the previous interface, still return the complete updated interface in this one response.`
 					: ""
-				const userContent = `User request: ${prompt}\n\nUse this case context only where relevant to answer that request. It includes the selected case's source fields, completed agent results, calculations, verdict, trace events, queue state, and approvals. Do not claim a field was checked if it is absent or an agent did not complete.\n\nCase and runtime context JSON:\n${JSON.stringify(contextPayload, null, 2)}\n\nGenerate the most suitable OpenUI interface for this request. If the request is not about the loaded cases, design freely from the prompt itself (clearly-labelled sample data is allowed). If it is about a loaded case, use only supplied facts. Return the complete interface in this one response, proportionate to the request: no filler and no promised continuation.${historyNote}`
+				const userContent = `User request: ${prompt}\n\nUse this case context only where relevant to answer that request. It includes the selected case's source fields, completed agent results, calculations, verdict, trace events, queue state, and approvals. Do not claim a field was checked if it is absent or an agent did not complete.\n\nCase and runtime context JSON:\n${JSON.stringify(contextPayload, null, 2)}\n\nGenerate the most suitable OpenUI interface for this request. If the request is not about the loaded cases, design freely from the prompt itself (clearly-labelled sample data is allowed). If it is about a loaded case, use only supplied facts. Return the complete interface in this one response, proportionate to the request: no filler and no promised continuation.${historyNote}${checkpointNote}`
 				const isFactualCaseRequest = /audit|reconcil|verdict|dispute|settlement|corridor|selected case|this case|\bfee\b|\bfx\b|leakage|evidence|approval|breakpoint/i.test(prompt)
 				let fullRaw = await streamFromLiveLLM(
 					llmConfig,
@@ -674,6 +736,7 @@ export async function POST(request: Request) {
 						streamedSoFar += delta
 						const cleaned = stripMarkdownFences(streamedSoFar)
 						send({ type: "replace", text: cleaned })
+						maybeSaveCheckpoint(cleaned)
 					},
 					(thought) => {
 						send({ type: "thinking", text: thought })
@@ -731,6 +794,7 @@ export async function POST(request: Request) {
 					`[openui] provider=${providerLabel} mode=${mode} case=${caseId} firstErrors=${firstErrorCount} finalErrors=${validationErrors.length} incomplete=${validationIncomplete} repaired=${didRepair} chars=${finalClean.length}`,
 				)
 				if (!finalClean || !/^\s*root\s*=/m.test(finalClean)) {
+					saveCheckpoint(stripMarkdownFences(fullRaw), "error")
 					send({ type: "replace", text: "" })
 					send({
 						type: "error",
@@ -748,14 +812,18 @@ export async function POST(request: Request) {
 								workspaceId: conversationWorkspaceId,
 							})
 						} catch {}
+						clearCheckpoint()
 					}
 					send({ type: "replace", text: finalClean })
 				}
 			} catch (err) {
-				send({
-					type: "error",
-					message: `LLM stream failed (${providerLabel}): ${err instanceof Error ? err.message : String(err)}`,
-				})
+				saveCheckpoint(stripMarkdownFences(streamedSoFar), "interrupted")
+				try {
+					send({
+						type: "error",
+						message: `LLM stream failed (${providerLabel}): ${err instanceof Error ? err.message : String(err)}`,
+					})
+				} catch {}
 			}
 
 			send({ type: "done" })

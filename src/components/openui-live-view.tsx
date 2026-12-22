@@ -9,6 +9,8 @@ import {
 	MessageSquareText,
 	Play,
 	Plus,
+	Send,
+	Square,
 	Zap,
 } from "lucide-react"
 import { Renderer, type ActionEvent } from "@openuidev/react-lang"
@@ -136,6 +138,9 @@ export function OpenUILiveView({
 	const [activeConversationId, setActiveConversationId] = useState<string | null>(null)
 	const [activeConversationTitle, setActiveConversationTitle] = useState("")
 	const [turns, setTurns] = useState<ConversationTurn[]>([])
+	const [checkpoint, setCheckpoint] = useState<{ id: string; partialContent: string; viewMode: string } | null>(null)
+	const checkpointIdRef = useRef<string>("")
+	const streamOutputModeRef = useRef<"openui" | "chat">("openui")
 	const [historyOpen, setHistoryOpen] = useState(false)
 	const [conversations, setConversations] = useState<ConversationListItem[]>([])
 	const abortRef = useRef<AbortController | null>(null)
@@ -170,6 +175,7 @@ export function OpenUILiveView({
 			const data = (await res.json()) as {
 				conversation?: { title?: string }
 				messages?: Array<{ id: string; role: string; content: string; viewMode?: string; caseId?: string | null; createdAt?: string }>
+				checkpoint?: { id: string; partialContent: string; viewMode?: string } | null
 			}
 			const paired: ConversationTurn[] = []
 			let pending: ConversationTurn | null = null
@@ -188,6 +194,8 @@ export function OpenUILiveView({
 			}
 			if (pending) paired.push(pending)
 			setTurns(paired)
+			setCheckpoint(data.checkpoint?.partialContent?.trim() ? { id: data.checkpoint.id, partialContent: data.checkpoint.partialContent, viewMode: data.checkpoint.viewMode ?? "ui" } : null)
+			checkpointIdRef.current = data.checkpoint?.id ?? ""
 			setActiveConversationTitle(data.conversation?.title ?? "")
 			setOpenuiResponse("")
 			setRawText("")
@@ -308,6 +316,7 @@ export function OpenUILiveView({
 			abortRef.current?.abort()
 			const controller = new AbortController()
 			abortRef.current = controller
+			streamOutputModeRef.current = outputMode
 
 			// Ensure every prompt belongs to a saved conversation (created on first send).
 			let convId = activeConversationId
@@ -393,6 +402,7 @@ export function OpenUILiveView({
 									caseId: string
 									engine?: string
 									provider?: string
+									checkpointId?: string
 							  }
 							| { type: "error"; message: string }
 							| { type: "thinking"; text: string }
@@ -402,6 +412,7 @@ export function OpenUILiveView({
 							| { type: "done" }
 						if (evt.type === "meta") {
 							setResolvedCaseId(evt.caseId)
+							if (evt.checkpointId) checkpointIdRef.current = evt.checkpointId
 						} else if (evt.type === "error") {
 							setError(evt.message)
 						} else if (evt.type === "thinking") {
@@ -456,6 +467,36 @@ export function OpenUILiveView({
 		} else {
 			setViewMode("raw")
 		}
+	}
+
+	const handleStop = () => {
+		const partial = streamOutputModeRef.current === "chat" ? rawText : openuiResponse
+		const convId = activeConversationId
+		const cpId = checkpointIdRef.current
+		abortRef.current?.abort()
+		if (convId && cpId && partial.trim()) {
+			const viewModeForSave = streamOutputModeRef.current === "chat" ? "raw" : "ui"
+			setCheckpoint({ id: cpId, partialContent: partial, viewMode: viewModeForSave })
+			void fetch(`/api/openui/conversations/${encodeURIComponent(convId)}/checkpoint`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ checkpointId: cpId, partialContent: partial, status: "interrupted", viewMode: viewModeForSave, caseId: selectedCaseId || undefined }),
+			}).catch(() => {})
+		}
+	}
+
+	const handleContinue = () => {
+		if (checkpoint?.partialContent) {
+			if (checkpoint.viewMode === "raw" || checkpoint.viewMode === "chat") {
+				setViewMode("raw")
+				setRawText(checkpoint.partialContent)
+			} else {
+				setViewMode("ui")
+				setOpenuiResponse(checkpoint.partialContent)
+			}
+			setShowThinking(true)
+		}
+		void runStream("Continue exactly where you left off. Complete the previous response from the saved checkpoint and return the complete finished result.")
 	}
 
 	const handleNewChat = useCallback(async () => {
@@ -851,26 +892,36 @@ export function OpenUILiveView({
 										OpenUI Lang
 									</button>
 								</div>
-						<button
-							type="submit"
-							disabled={isStreaming || !prompt.trim()}
-							aria-label={isStreaming ? "Streaming" : viewMode === "raw" ? "Stream Chat" : "Stream UI"}
-							className="relative inline-flex h-9 items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-emerald-600 px-3.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
-						>
-							{isStreaming ? (
-								<WaveSpinner
-									pattern="square4x4"
-									dotShape="rounded"
-									size="xs"
-									color="#ffffff"
-									animation="spiral"
-									duration={1}
-									aria-label="Streaming"
-								/>
-							) : (
+						{isStreaming ? (
+							<button
+								type="button"
+								onClick={handleStop}
+								aria-label="Stop generating"
+								title="Stop generating"
+								className="relative inline-flex h-9 items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-red-600 px-3.5 text-xs font-bold text-white transition-colors hover:bg-red-500"
+							>
+								<Square className="h-3 w-3 fill-current" />
+							</button>
+						) : prompt.trim() ? (
+							<button
+								type="submit"
+								aria-label={viewMode === "raw" ? "Stream Chat" : "Stream UI"}
+								className="relative inline-flex h-9 items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-emerald-600 px-3.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
+							>
+								<Send className="h-3.5 w-3.5" />
+							</button>
+						) : (
+							<button
+								type="button"
+								onClick={handleContinue}
+								disabled={!checkpoint?.partialContent.trim()}
+								aria-label="Continue from checkpoint"
+								title={checkpoint?.partialContent.trim() ? "Continue from checkpoint" : "Type a prompt to send"}
+								className="relative inline-flex h-9 items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-emerald-600 px-3.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
+							>
 								<Play className="h-3.5 w-3.5" />
-							)}
-						</button>
+							</button>
+						)}
 							</div>
 						</div>
 					</form>

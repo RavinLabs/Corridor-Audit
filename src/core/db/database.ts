@@ -98,6 +98,18 @@ export interface OpenUIConversationRecord {
 	messageCount: number
 }
 
+export interface OpenUICheckpointRecord {
+	id: string
+	conversationId: string
+	workspaceId: string
+	status: string
+	partialContent: string
+	viewMode: string
+	caseId: string | null
+	createdAt: string
+	updatedAt: string
+}
+
 export interface OpenUIMessageRecord {
 	id: string
 	conversationId: string
@@ -646,6 +658,92 @@ export class CorridorDatabase {
 			seq: Number(row.seq),
 			createdAt: row.created_at,
 		}))
+	}
+
+	createOpenUICheckpoint(params: {
+		conversationId: string
+		viewMode?: string
+		caseId?: string | null
+		workspaceId?: string
+	}): OpenUICheckpointRecord | null {
+		const workspaceId = params.workspaceId || DEFAULT_WORKSPACE_ID
+		if (!this.getOpenUIConversation(params.conversationId, workspaceId)) return null
+		const now = new Date().toISOString()
+		const id = randomUUID()
+		this.db
+			.prepare(
+				`INSERT INTO openui_checkpoints (id, conversation_id, workspace_id, status, partial_content, view_mode, case_id, created_at, updated_at)
+				VALUES (?, ?, ?, 'running', '', ?, ?, ?, ?)`,
+			)
+			.run(id, params.conversationId, workspaceId, params.viewMode || "ui", params.caseId || null, now, now)
+		return {
+			id,
+			conversationId: params.conversationId,
+			workspaceId,
+			status: "running",
+			partialContent: "",
+			viewMode: params.viewMode || "ui",
+			caseId: params.caseId || null,
+			createdAt: now,
+			updatedAt: now,
+		}
+	}
+
+	updateOpenUICheckpoint(params: {
+		id: string
+		partialContent: string
+		status?: string
+		workspaceId?: string
+	}): OpenUICheckpointRecord | null {
+		const workspaceId = params.workspaceId || DEFAULT_WORKSPACE_ID
+		const now = new Date().toISOString()
+		const info = this.db
+			.prepare(`UPDATE openui_checkpoints SET partial_content = ?, status = ?, updated_at = ? WHERE id = ? AND workspace_id = ?`)
+			.run(params.partialContent, params.status || "interrupted", now, params.id, workspaceId)
+		if (Number((info as { changes?: number }).changes ?? 0) === 0) return null
+		return this.getLatestOpenUICheckpointById(params.id, workspaceId)
+	}
+
+	getLatestOpenUICheckpointById(id: string, workspaceId: string = DEFAULT_WORKSPACE_ID): OpenUICheckpointRecord | null {
+		const row = this.db
+			.prepare(
+				`SELECT id, conversation_id, workspace_id, status, partial_content, view_mode, case_id, created_at, updated_at
+				FROM openui_checkpoints WHERE id = ? AND workspace_id = ?`,
+			)
+			.get(id, workspaceId) as
+			| { id: string; conversation_id: string; workspace_id: string; status: string; partial_content: string; view_mode: string; case_id: string | null; created_at: string; updated_at: string }
+			| undefined
+		if (!row) return null
+		return {
+			id: row.id,
+			conversationId: row.conversation_id,
+			workspaceId: row.workspace_id,
+			status: row.status,
+			partialContent: row.partial_content,
+			viewMode: row.view_mode,
+			caseId: row.case_id,
+			createdAt: row.created_at,
+			updatedAt: row.updated_at,
+		}
+	}
+
+	getLatestOpenUICheckpoint(conversationId: string, workspaceId: string = DEFAULT_WORKSPACE_ID): OpenUICheckpointRecord | null {
+		const row = this.db
+			.prepare(
+				`SELECT id, conversation_id, workspace_id, status, partial_content, view_mode, case_id, created_at, updated_at
+				FROM openui_checkpoints
+				WHERE conversation_id = ? AND workspace_id = ? AND status IN ('running', 'interrupted', 'error')
+				ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+			)
+			.get(conversationId, workspaceId) as
+			| { id: string; conversation_id: string; workspace_id: string; status: string; partial_content: string; view_mode: string; case_id: string | null; created_at: string; updated_at: string }
+			| undefined
+		if (!row) return null
+		return this.getLatestOpenUICheckpointById(row.id, workspaceId)
+	}
+
+	deleteOpenUICheckpoint(id: string, workspaceId: string = DEFAULT_WORKSPACE_ID): void {
+		this.db.prepare(`DELETE FROM openui_checkpoints WHERE id = ? AND workspace_id = ?`).run(id, workspaceId)
 	}
 
 	resolvePendingApproval(params: {

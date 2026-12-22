@@ -14,5 +14,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 	const conversation = db.getOpenUIConversation(id, workspaceId)
 	if (!conversation) return NextResponse.json({ error: "Conversation not found." }, { status: 404 })
 	const messages = db.listOpenUIMessages(id, workspaceId, 500)
-	return NextResponse.json({ conversation, messages })
+	const latestCheckpoint = db.getLatestOpenUICheckpoint(id, workspaceId)
+	const checkpoint = latestCheckpoint && latestCheckpoint.partialContent.trim() ? latestCheckpoint : null
+	return NextResponse.json({ conversation, messages, checkpoint })
 }

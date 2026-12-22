@@ -424,4 +424,18 @@ CREATE TABLE IF NOT EXISTS openui_messages (
 
 CREATE INDEX IF NOT EXISTS idx_openui_messages_conversation ON openui_messages(conversation_id, seq);
 CREATE INDEX IF NOT EXISTS idx_openui_conversations_updated ON openui_conversations(workspace_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS openui_checkpoints (
+	id TEXT PRIMARY KEY,
+	conversation_id TEXT NOT NULL REFERENCES openui_conversations(id) ON DELETE CASCADE,
+	workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+	status TEXT NOT NULL DEFAULT 'running',
+	partial_content TEXT NOT NULL DEFAULT '',
+	view_mode TEXT NOT NULL DEFAULT 'ui',
+	case_id TEXT,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_openui_checkpoints_conversation ON openui_checkpoints(conversation_id, updated_at DESC);
 `
