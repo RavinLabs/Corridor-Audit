@@ -11,6 +11,7 @@ import {
 	Plus,
 	Send,
 	Square,
+	X,
 	Zap,
 } from "lucide-react"
 import { Renderer, type ActionEvent } from "@openuidev/react-lang"
@@ -715,12 +716,20 @@ export function OpenUILiveView({
 		})
 
 	return (
-		<div className="mx-auto flex w-full max-w-6xl gap-4 pb-8">
+		<div className="relative mx-auto w-full max-w-6xl space-y-4 pb-8">
 			{historyOpen && (
-				<aside className="sticky top-3 max-h-[calc(100vh-120px)] w-64 shrink-0 space-y-3 self-start overflow-y-auto rounded-2xl border border-[#1c2a33] bg-[#0b1218] p-3 max-md:w-52">
+				<aside className="absolute inset-y-0 left-0 z-30 w-72 max-w-[85vw] space-y-3 overflow-y-auto border-r border-[#1c2a33] bg-[#0b1218] p-3 shadow-2xl max-md:w-60">
 					<div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a8bcc3]">
 						<History className="h-3.5 w-3.5 text-[#75e4c7]" />
 						History
+						<button
+							type="button"
+							onClick={() => setHistoryOpen(false)}
+							aria-label="Close history"
+							className="ml-auto rounded-md p-1 text-[#81949a] transition-colors hover:bg-[#101820] hover:text-white"
+						>
+							<X className="h-3.5 w-3.5" />
+						</button>
 					</div>
 					<button
 						type="button"
@@ -769,7 +778,6 @@ export function OpenUILiveView({
 					)}
 				</aside>
 			)}
-			<div className="min-w-0 flex-1 space-y-4">
 			{/* Hero Header */}
 			<div className="rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5">
 				{/* Composer inside banner: writing area on top, controls in the bottom row */}
@@ -936,7 +944,7 @@ export function OpenUILiveView({
 						<div key={turn.id} className="space-y-2">
 							{turn.userText && (
 								<div className="flex justify-end">
-									<div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-[#0d2725] px-3.5 py-2.5 text-xs leading-relaxed text-[#d9f2e7]">
+									<div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-[#0d2725] px-3.5 py-2.5 text-xs leading-relaxed text-[#c7d3d6]">
 										{turn.userText}
 										{turn.caseId && <div className="mt-1 font-mono text-[9px] text-[#75e4c7]">{turn.caseId}</div>}
 									</div>
@@ -1145,7 +1153,6 @@ export function OpenUILiveView({
 						)}
 					</div>
 				)}
-			</div>
 			</div>
 		</div>
 	)
