@@ -431,16 +431,7 @@ export function OpenUILiveView({
 		<div className="mx-auto w-full max-w-6xl space-y-4 pb-8">
 			{/* Hero Header */}
 			<div className="rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5">
-				<div className="flex flex-wrap items-center justify-between gap-4">
-					<div className="space-y-1.5">
-						<h1 className="text-xl font-extrabold tracking-tight text-white">
-							Stop reading payment audit essays. Answer with live UI.
-						</h1>
-						<p className="max-w-2xl text-xs leading-relaxed text-[#9cb0b7]">
-							Ask any reconciliation question and watch <code className="rounded bg-[#111c24] px-1.5 py-0.5 font-mono text-[#75e4c7]">@openuidev/react-lang</code> stream interactive verdict cards, FX spread forensics, disputable fee tables, and one-click settlement approval gates.
-						</p>
-					</div>
-
+				<div className="flex flex-wrap items-center justify-end gap-4">
 					{/* View Mode Switcher + Burn Button */}
 					<div className="flex flex-wrap items-center gap-2">
 						<div className="flex items-center rounded-xl border border-[#1f303a] bg-[#080d12] p-1">
@@ -547,19 +538,6 @@ export function OpenUILiveView({
 							)}
 						</button>
 					</form>
-
-					<div className="flex flex-wrap items-center justify-end gap-2">
-						{flaggedCount > 0 && (
-							<button
-								type="button"
-								onClick={() => onOpenFlaggedPanel?.()}
-								title="Open flagged fee disputes in the right-side panel"
-								className="cursor-pointer rounded-lg border border-red-500/40 bg-red-950/60 px-2.5 py-0.5 text-[11px] font-bold text-red-200 transition-colors hover:bg-red-900/60"
-							>
-								{flaggedCount} fee{flaggedCount === 1 ? "" : "s"} flagged for dispute
-							</button>
-						)}
-					</div>
 				</div>
 			</div>
 
