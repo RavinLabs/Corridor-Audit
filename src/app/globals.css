@@ -1167,6 +1167,32 @@ html[data-theme="light"] .landing-root .pipeline-timeline-marker {
 	}
 }
 
+/* Animated running state for the OpenUI Stream button (shimmer sweep + progress bar). */
+@keyframes openui-btn-shimmer {
+	from {
+		transform: translateX(-160%) skewX(-12deg);
+	}
+	to {
+		transform: translateX(380%) skewX(-12deg);
+	}
+}
+
+@keyframes openui-btn-progress {
+	from {
+		transform: translateX(-130%);
+	}
+	to {
+		transform: translateX(330%);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.openui-btn-shimmer,
+	.openui-btn-progress {
+		animation: none !important;
+	}
+}
+
 /* Sync @openuidev/react-ui tokens to the app theme. The library normally
    follows data-openui-theme / OS preference; forcing its light/dark token
    values from data-theme keeps generated UI readable in both app themes. */

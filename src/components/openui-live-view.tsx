@@ -523,12 +523,24 @@ export function OpenUILiveView({
 						<button
 							type="submit"
 							disabled={isStreaming || !prompt.trim()}
-							className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
+							className="relative inline-flex h-9 items-center gap-1.5 overflow-hidden rounded-lg bg-emerald-600 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
 						>
 							{isStreaming ? (
 								<>
-									<RefreshCw className="h-3.5 w-3.5 animate-spin" />
-									Streaming...
+									<span
+										aria-hidden="true"
+										className="openui-btn-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-[openui-btn-shimmer_1.4s_ease-in-out_infinite] bg-white/25 blur-[3px]"
+									/>
+									<RefreshCw className="relative h-3.5 w-3.5 animate-spin" />
+									<span className="relative inline-flex items-end gap-0.5">
+										<span>Streaming</span>
+										<span className="motion-safe:animate-bounce [animation-delay:0ms]">.</span>
+										<span className="motion-safe:animate-bounce [animation-delay:150ms]">.</span>
+										<span className="motion-safe:animate-bounce [animation-delay:300ms]">.</span>
+									</span>
+									<span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] overflow-hidden bg-white/15">
+										<span className="openui-btn-progress block h-full w-1/3 animate-[openui-btn-progress_1.15s_ease-in-out_infinite] rounded-full bg-white/85" />
+									</span>
 								</>
 							) : (
 								<>
