@@ -76,6 +76,54 @@ function groupConversationLabel(updatedAt: string): "Today" | "Previous 7 days" 
 	return "Older than a week"
 }
 
+const CASE_STATUS_LABELS: Record<string, string> = {
+	CLEAN: "Clean",
+	RECOVERABLE_FEE_VIOLATION: "Fee violation",
+	VARIANCE_DETECTED: "Variance detected",
+	VARIANCE_WITHIN_THRESHOLD: "Variance within threshold",
+	EVIDENCE_INCOMPLETE: "Evidence incomplete",
+	DUPLICATE_WIRE: "Duplicate wire",
+	ORPHAN_MATCHED: "Orphan matched",
+	FX_MARKUP_ALERT: "FX markup alert",
+	ABORTED_BY_OPERATOR: "Aborted",
+	REVIEW_REQUEST_INVALIDATED: "Review invalidated",
+}
+
+function cleanPromptTitle(prompt: string): string {
+	let text = prompt.replace(/\s+/g, " ").trim()
+	while (/^(please|can you|could you|kindly)\s+/i.test(text)) {
+		text = text.replace(/^(please|can you|could you|kindly)\s+/i, "").trim()
+	}
+	if (text.length <= 48) return text
+	const cut = text.slice(0, 48)
+	const lastSpace = cut.lastIndexOf(" ")
+	return `${(lastSpace > 24 ? cut.slice(0, lastSpace) : cut).trim()}…`
+}
+
+// Accurate, work-based auto-title: invoice ID + corridor (+ verdict status) of the
+// case actually attached to the prompt; cleaned first-prompt excerpt when no case.
+function deriveConversationTitle(
+	prompt: string,
+	caseId: string | undefined,
+	casesMap: Record<string, CaseStreamEntry>,
+	caseOrder: string[],
+): string {
+	const entry =
+		(caseId ? casesMap[caseId] : undefined) ??
+		(caseOrder.length === 1 ? casesMap[caseOrder[0]] : undefined)
+	if (entry) {
+		const invoiceFromTitle = entry.title?.match(/\(([^()\s]{2,40})\)/)?.[1]
+		const invoiceId = entry.terms?.invoiceId || entry.verdict?.invoiceId || invoiceFromTitle || entry.caseId
+		const parts = [invoiceId]
+		if (entry.corridor && entry.corridor.length <= 24) parts.push(entry.corridor)
+		const statusLabel = entry.verdict?.status ? CASE_STATUS_LABELS[entry.verdict.status] : undefined
+		if (statusLabel) parts.push(statusLabel)
+		while (parts.length > 1 && parts.join(" · ").length > 56) parts.pop()
+		return parts.join(" · ").slice(0, 56)
+	}
+	return cleanPromptTitle(prompt) || "New chat"
+}
+
 const OPENUI_CACHE_KEY = "corridor-openui-live-state-v1"
 
 interface CachedOpenUIState {
@@ -159,6 +207,15 @@ export function OpenUILiveView({
 	const modeBarRef = useRef<HTMLDivElement>(null)
 	const modeButtonRefs = useRef<Partial<Record<string, HTMLButtonElement | null>>>({})
 	const [modeThumb, setModeThumb] = useState<{ left: number; width: number } | null>(null)
+	const workContextRef = useRef({ casesMap, caseOrder, activeCaseId, selectedCaseId })
+	workContextRef.current = { casesMap, caseOrder, activeCaseId, selectedCaseId }
+	const activeTitleRef = useRef("")
+	const manualTitleIdsRef = useRef<Set<string>>(new Set())
+	const autoTitleByIdRef = useRef<Map<string, string>>(new Map())
+
+	useEffect(() => {
+		activeTitleRef.current = activeConversationTitle
+	}, [activeConversationTitle])
 
 	useEffect(() => {
 		const measure = () => {
@@ -331,25 +388,60 @@ export function OpenUILiveView({
 
 			// Ensure every prompt belongs to a saved conversation (created on first send).
 			let convId = activeConversationId
+			const sendContext = workContextRef.current
+			const titleBeforeSend = activeTitleRef.current
+			const derivedTitleAtSend = deriveConversationTitle(
+				nextPrompt,
+				overrideCaseId ?? sendContext.selectedCaseId ?? sendContext.activeCaseId ?? undefined,
+				sendContext.casesMap,
+				sendContext.caseOrder,
+			)
+			let createdNow = false
+			let resolvedCaseIdAtMeta = ""
 			if (!convId) {
 				try {
 					const cres = await fetch("/api/openui/conversations", {
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ title: nextPrompt.slice(0, 64) }),
+						body: JSON.stringify({ title: derivedTitleAtSend }),
 					})
 					if (cres.ok) {
 						const cdata = (await cres.json()) as { conversation?: { id: string; title?: string } }
 						convId = cdata.conversation?.id ?? null
 						if (convId) {
+							createdNow = true
+							autoTitleByIdRef.current.set(convId, cdata.conversation?.title ?? derivedTitleAtSend)
 							setActiveConversationId(convId)
-							setActiveConversationTitle(cdata.conversation?.title ?? nextPrompt.slice(0, 64))
+							setActiveConversationTitle(cdata.conversation?.title ?? derivedTitleAtSend)
 							try {
 								window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, convId)
 							} catch {}
 						}
 					}
 				} catch {}
+			}
+
+			// Auto-name only placeholder/new conversations — never a manual rename.
+			const mayAutoRename = (id: string | null) =>
+				!!id &&
+				!manualTitleIdsRef.current.has(id) &&
+				(createdNow ||
+					titleBeforeSend === "New chat" ||
+					titleBeforeSend === derivedTitleAtSend ||
+					autoTitleByIdRef.current.get(id) === titleBeforeSend)
+			const applyAutoTitle = (id: string, title: string) => {
+				if (!title || title === "New chat") return
+				autoTitleByIdRef.current.set(id, title)
+				setActiveConversationTitle(title)
+				setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)))
+				void fetch(`/api/openui/conversations/${encodeURIComponent(id)}`, {
+					method: "PATCH",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ title }),
+				}).catch(() => {})
+			}
+			if (convId && !createdNow && titleBeforeSend === "New chat" && mayAutoRename(convId)) {
+				applyAutoTitle(convId, derivedTitleAtSend)
 			}
 
 			setError(null)
@@ -423,7 +515,14 @@ export function OpenUILiveView({
 							| { type: "done" }
 						if (evt.type === "meta") {
 							setResolvedCaseId(evt.caseId)
+							resolvedCaseIdAtMeta = evt.caseId
 							if (evt.checkpointId) checkpointIdRef.current = evt.checkpointId
+							const ctxNow = workContextRef.current
+							const refinedTitle = deriveConversationTitle(nextPrompt, evt.caseId, ctxNow.casesMap, ctxNow.caseOrder)
+							const autoTitleNow = createdNow ? derivedTitleAtSend : titleBeforeSend
+							if (convId && mayAutoRename(convId) && refinedTitle !== autoTitleNow) {
+								applyAutoTitle(convId, refinedTitle)
+							}
 						} else if (evt.type === "error") {
 							setError(evt.message)
 						} else if (evt.type === "thinking") {
@@ -446,6 +545,17 @@ export function OpenUILiveView({
 				}
 				if (convId && !controller.signal.aborted) {
 					await loadThread(convId)
+					if (mayAutoRename(convId)) {
+						const ctxDone = workContextRef.current
+						const refinedAfterDone = deriveConversationTitle(
+							nextPrompt,
+							resolvedCaseIdAtMeta || undefined,
+							ctxDone.casesMap,
+							ctxDone.caseOrder,
+						)
+						const autoTitleAfterDone = createdNow ? derivedTitleAtSend : titleBeforeSend
+						if (refinedAfterDone !== autoTitleAfterDone) applyAutoTitle(convId, refinedAfterDone)
+					}
 				}
 			} catch (err) {
 				if ((err as { name?: string })?.name === "AbortError") return
@@ -526,18 +636,26 @@ export function OpenUILiveView({
 
 	const handleNewChat = useCallback(async () => {
 		abortRef.current?.abort()
+		const ctx = workContextRef.current
+		const initialTitle = deriveConversationTitle(
+			"",
+			ctx.selectedCaseId || ctx.activeCaseId || undefined,
+			ctx.casesMap,
+			ctx.caseOrder,
+		)
 		let newId: string | null = null
 		try {
 			const res = await fetch("/api/openui/conversations", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ title: "New chat" }),
+				body: JSON.stringify({ title: initialTitle }),
 			})
 			if (res.ok) {
 				const data = (await res.json()) as { conversation?: { id: string; title?: string } }
 				newId = data.conversation?.id ?? null
 				if (newId) {
-					setActiveConversationTitle(data.conversation?.title ?? "New chat")
+					autoTitleByIdRef.current.set(newId, data.conversation?.title ?? initialTitle)
+					setActiveConversationTitle(data.conversation?.title ?? initialTitle)
 					try {
 						window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, newId)
 					} catch {}
@@ -741,6 +859,8 @@ export function OpenUILiveView({
 				body: JSON.stringify({ title }),
 			})
 			if (res.ok) {
+				manualTitleIdsRef.current.add(id)
+				autoTitleByIdRef.current.delete(id)
 				setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)))
 				if (id === activeConversationId) setActiveConversationTitle(title)
 			}
