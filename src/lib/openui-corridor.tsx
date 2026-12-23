@@ -14,11 +14,16 @@ import {
 	XCircle,
 } from "lucide-react"
 import {
+	createLibrary,
 	defineComponent,
 	useIsStreaming,
 	useTriggerAction,
 } from "@openuidev/react-lang"
-import { openuiLibrary } from "@openuidev/react-ui/genui-lib"
+import {
+	openuiChatLibrary,
+	openuiComponentGroups,
+	openuiLibrary,
+} from "@openuidev/react-ui/genui-lib"
 import { z } from "zod/v4"
 import { cn } from "@/lib/utils"
 
@@ -80,9 +85,9 @@ export const AuditStack = defineComponent({
 	component: ({ props, renderNode, bindSource }) => {
 		const gapClass = props.gap === "sm" ? "space-y-2.5" : props.gap === "lg" ? "space-y-6" : "space-y-4"
 		return (
-			<div {...bindSource?.()} className={cn("w-full", gapClass)}>
+			<div {...bindSource?.()} className={cn("w-full openui-live-stack", gapClass)}>
 				{props.children.map((child, idx) => (
-					<React.Fragment key={idx}>{renderNode(child)}</React.Fragment>
+					<div className="openui-live-item" style={{ "--openui-item-index": Math.min(idx, 7) } as React.CSSProperties} key={idx}>{renderNode(child)}</div>
 				))}
 			</div>
 		)
@@ -969,26 +974,456 @@ export const VisualPlaceholder = defineComponent({
 	),
 })
 
+const bannerToneStyles = {
+	info: { surface: "border-[#243642] bg-[#0b1218]", accent: "text-[#b2c3c9]", marker: "bg-sky-400" },
+	success: { surface: "border-[#225b51] bg-[#091817]", accent: "text-[#75e4c7]", marker: "bg-[#75e4c7]" },
+	warning: { surface: "border-[#674b23] bg-[#1b150c]", accent: "text-[#f0c77f]", marker: "bg-[#f0c77f]" },
+	error: { surface: "border-red-500/30 bg-[#1a0d10]", accent: "text-red-300", marker: "bg-red-400" },
+	neutral: { surface: "border-[#243642] bg-[#101820]", accent: "text-[#c7d3d6]", marker: "bg-[#7c929a]" },
+} as const
+
+function safeImageUrl(value?: string): string | undefined {
+	if (!value) return undefined
+	if (value.startsWith("/") && !value.startsWith("//")) return value
+	return safeSourceUrl(value)
+}
+
+export const Thumbnail = defineComponent({
+	name: "Thumbnail",
+	description:
+		"Accessible image thumbnail with a required real image URL and alt text, plus optional title and caption. Use for a compact preview of an existing image or asset. Never make up image URLs; when no image is available, use VisualPlaceholder or a text/card component.",
+	props: z.object({
+		src: z.string(),
+		alt: z.string(),
+		title: z.string().optional(),
+		caption: z.string().optional(),
+		size: z.enum(["compact", "standard", "large"]).optional(),
+	}),
+	component: ({ props, bindSource }) => {
+		const src = safeImageUrl(props.src)
+		const size = props.size ?? "standard"
+		const frameClass = size === "compact" ? "h-16 w-16" : size === "large" ? "aspect-[4/3] w-full" : "h-24 w-24"
+		return (
+			<figure {...bindSource?.()} className={cn("min-w-0", size === "large" ? "w-full max-w-sm" : "inline-flex max-w-full items-center gap-3")}>
+				<div className={cn("relative shrink-0 overflow-hidden rounded-xl border border-[#243642] bg-[#101820]", frameClass)}>
+					{src ? (
+						<img src={src} alt={props.alt} loading="lazy" className="h-full w-full object-cover" />
+					) : (
+						<div role="img" aria-label={`${props.alt} (image unavailable)`} className="flex h-full w-full items-center justify-center px-2 text-center text-[10px] text-[#9fb3ba]">Image unavailable</div>
+					)}
+				</div>
+				{(props.title || props.caption) && (
+					<figcaption className={cn("min-w-0", size === "large" && "mt-2")}>
+						{props.title && <div className="truncate text-xs font-bold text-white">{props.title}</div>}
+						{props.caption && <div className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-[#9fb3ba]">{props.caption}</div>}
+					</figcaption>
+				)}
+			</figure>
+		)
+	},
+})
+
+export const Banner = defineComponent({
+	name: "Banner",
+	description:
+		"General notice, highlight, or feature banner with an optional image. Use for important information, a concise summary, or a requested hero-style section. Choose tone from the meaning; use VerdictBanner for real settlement-case verdicts and Callout for brief inline status messages.",
+	props: z.object({
+		title: z.string(),
+		body: z.string().optional(),
+		label: z.string().optional(),
+		tone: z.enum(["info", "success", "warning", "error", "neutral"]).optional(),
+		imageUrl: z.string().optional(),
+		imageAlt: z.string().optional(),
+		layout: z.enum(["notice", "feature"]).optional(),
+	}),
+	component: ({ props, bindSource }) => {
+		const tone = bannerToneStyles[props.tone ?? "info"]
+		const imageUrl = safeImageUrl(props.imageUrl)
+		const feature = props.layout === "feature"
+		return (
+			<section {...bindSource?.()} className={cn("relative overflow-hidden rounded-2xl border", tone.surface, feature ? "p-5 sm:p-6" : "p-4")}>
+				<div className={cn("flex items-start gap-3", feature && imageUrl && "flex-col sm:flex-row sm:items-center sm:gap-5")}>
+					{imageUrl && (
+						<div className={cn("shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black/10", feature ? "aspect-[16/7] w-full sm:aspect-square sm:w-36" : "h-14 w-14")}>
+							<img src={imageUrl} alt={props.imageAlt ?? ""} loading="lazy" className="h-full w-full object-cover" />
+						</div>
+					)}
+					<div className="min-w-0 flex-1">
+						<div className="flex items-center gap-2">
+							<span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", tone.marker)} />
+							{props.label && <span className={cn("text-[10px] font-bold uppercase tracking-[0.14em]", tone.accent)}>{props.label}</span>}
+						</div>
+						<h3 className={cn("mt-1 font-bold text-white", feature ? "text-lg" : "text-sm")}>{props.title}</h3>
+						{props.body && <p className="mt-1 text-xs leading-relaxed text-[#b2c3c9]">{props.body}</p>}
+					</div>
+				</div>
+			</section>
+		)
+	},
+})
+
+const flowNodeStatusStyles: Record<string, { badge: string; label: string }> = {
+	complete: { badge: "border-[#225b51] bg-[#0d2725] text-[#75e4c7]", label: "Complete" },
+	active: { badge: "border-sky-500/30 bg-sky-950/50 text-sky-300", label: "Active" },
+	pending: { badge: "border-[#674b23] bg-[#2c2111] text-[#f0c77f]", label: "Pending" },
+	blocked: { badge: "border-red-500/40 bg-red-950/50 text-red-300", label: "Blocked" },
+	neutral: { badge: "border-[#243642] bg-[#101820] text-[#c7d3d6]", label: "" },
+}
+
+const flowNodeSchema = z.object({
+	id: z.string(),
+	title: z.string(),
+	detail: z.string().optional(),
+	stage: z.number().int().min(0).max(7),
+	lane: z.number().int().min(0).max(5).optional(),
+	status: z.enum(["complete", "active", "pending", "blocked", "neutral"]).optional(),
+})
+
+export const FlowDiagram = defineComponent({
+	name: "FlowDiagram",
+	description:
+		"Connected, data-labelled process or decision diagram. Nodes use stage numbers from left to right (or top to bottom when vertical); lane positions separate branches. Add edges by matching node ids. Use for branching workflows, systems, dependencies, and decision paths; use Steps for a simple ordered checklist.",
+	props: z.object({
+		title: z.string(),
+		subtitle: z.string().optional(),
+		orientation: z.enum(["horizontal", "vertical"]).optional(),
+		nodes: z.array(flowNodeSchema).min(1).max(18),
+		edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional() })).max(30),
+	}),
+	component: ({ props, bindSource }) => {
+		const horizontal = (props.orientation ?? "horizontal") === "horizontal"
+		const stageCount = Math.max(1, ...props.nodes.map((node) => node.stage + 1))
+		const nextLaneByStage = new Map<number, number>()
+		const layoutNodes = props.nodes.map((node) => {
+			const nextLane = nextLaneByStage.get(node.stage) ?? 0
+			const lane = node.lane ?? nextLane
+			nextLaneByStage.set(node.stage, Math.max(nextLane, lane + 1))
+			return { ...node, resolvedLane: lane }
+		})
+		const laneCount = Math.max(1, ...layoutNodes.map((node) => node.resolvedLane + 1))
+		const nodeWidth = 196
+		const nodeHeight = 88
+		const stageSpacing = 260
+		const laneSpacing = 112
+		const padding = 14
+		const width = horizontal
+			? padding * 2 + nodeWidth + (stageCount - 1) * stageSpacing
+			: padding * 2 + nodeWidth + (laneCount - 1) * laneSpacing
+		const height = horizontal
+			? padding * 2 + nodeHeight + (laneCount - 1) * laneSpacing
+			: padding * 2 + nodeHeight + (stageCount - 1) * stageSpacing
+		const positions = new Map<string, { left: number; top: number }>(
+			layoutNodes.map((node): [string, { left: number; top: number }] => {
+				const left = horizontal
+					? padding + node.stage * stageSpacing
+					: padding + node.resolvedLane * laneSpacing
+				const top = horizontal
+					? padding + node.resolvedLane * laneSpacing
+					: padding + node.stage * stageSpacing
+				return [node.id, { left, top }]
+			}),
+		)
+		const markerId = `openui-flow-arrow-${React.useId().replace(/:/g, "")}`
+		const paths = props.edges.flatMap((edge) => {
+			const from = positions.get(edge.from)
+			const to = positions.get(edge.to)
+			if (!from || !to) return []
+			const fromCenterX = from.left + nodeWidth / 2
+			const fromCenterY = from.top + nodeHeight / 2
+			const toCenterX = to.left + nodeWidth / 2
+			const toCenterY = to.top + nodeHeight / 2
+			if (horizontal) {
+				const direction = toCenterX >= fromCenterX ? 1 : -1
+				const startX = fromCenterX + direction * (nodeWidth / 2)
+				const endX = toCenterX - direction * (nodeWidth / 2)
+				const bend = Math.max(28, Math.abs(endX - startX) * 0.42)
+				return [{
+					edge,
+					path: `M ${startX} ${fromCenterY} C ${startX + direction * bend} ${fromCenterY}, ${endX - direction * bend} ${toCenterY}, ${endX} ${toCenterY}`,
+					labelX: (startX + endX) / 2,
+					labelY: (fromCenterY + toCenterY) / 2 - 7,
+				}]
+			}
+			const direction = toCenterY >= fromCenterY ? 1 : -1
+			const startY = fromCenterY + direction * (nodeHeight / 2)
+			const endY = toCenterY - direction * (nodeHeight / 2)
+			const bend = Math.max(28, Math.abs(endY - startY) * 0.42)
+			return [{
+				edge,
+				path: `M ${fromCenterX} ${startY} C ${fromCenterX} ${startY + direction * bend}, ${toCenterX} ${endY - direction * bend}, ${toCenterX} ${endY}`,
+				labelX: (fromCenterX + toCenterX) / 2,
+				labelY: (startY + endY) / 2 - 7,
+			}]
+		})
+
+		return (
+			<section {...bindSource?.()} className="w-full rounded-2xl border border-[#1c2a33] bg-[#0b1218] p-4">
+				<header className="mb-3">
+					<h3 className="text-sm font-bold text-white">{props.title}</h3>
+					{props.subtitle && <p className="mt-1 text-xs leading-relaxed text-[#9fb3ba]">{props.subtitle}</p>}
+				</header>
+				<div className="overflow-x-auto pb-2">
+					<div
+						role="img"
+						aria-label={`${props.title} flow diagram with ${layoutNodes.length} nodes and ${paths.length} connections`}
+						className="relative"
+						style={{ width, height }}
+					>
+						<svg aria-hidden="true" width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="pointer-events-none absolute inset-0 overflow-visible">
+							<defs>
+								<marker id={markerId} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+									<path d="M 0 0 L 8 4 L 0 8" fill="none" stroke="#6e8992" strokeWidth="1.5" />
+								</marker>
+							</defs>
+							{paths.map(({ edge, path, labelX, labelY }, index) => (
+								<g key={`${edge.from}-${edge.to}-${index}`}>
+									<path d={path} fill="none" stroke="#6e8992" strokeOpacity="0.75" strokeWidth="1.5" markerEnd={`url(#${markerId})`} />
+									{edge.label && <text x={labelX} y={labelY} textAnchor="middle" fill="#9fb3ba" fontSize="10">{edge.label}</text>}
+								</g>
+							))}
+						</svg>
+						{layoutNodes.map((node, index) => {
+							const position = positions.get(node.id) ?? { left: 0, top: 0 }
+							const status = flowNodeStatusStyles[node.status ?? "neutral"]
+							return (
+								<article
+									key={`${node.id}-${index}`}
+									aria-hidden="true"
+									className="absolute flex flex-col justify-center rounded-xl border border-[#243642] bg-[#101820] px-3 py-2.5 shadow-lg shadow-black/10"
+									style={{ left: position.left, top: position.top, width: nodeWidth, minHeight: nodeHeight }}
+								>
+									<div className="flex items-start justify-between gap-2">
+										<h4 className="min-w-0 text-xs font-bold leading-snug text-white">{node.title}</h4>
+										{status.label && <span className={cn("shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold", status.badge)}>{status.label}</span>}
+									</div>
+									{node.detail && <p className="mt-1 text-[10px] leading-snug text-[#9fb3ba]">{node.detail}</p>}
+								</article>
+							)
+						})}
+					</div>
+				</div>
+				<ol className="sr-only">
+					{layoutNodes.map((node, index) => <li key={`${node.id}-summary-${index}`}>{node.title}{node.detail ? `: ${node.detail}` : ""}{node.status && node.status !== "neutral" ? ` (${flowNodeStatusStyles[node.status].label})` : ""}</li>)}
+				</ol>
+			</section>
+		)
+	},
+})
+
+const infographicPalette = {
+	mint: { accent: "text-[#75e4c7]", line: "border-[#225b51]", wash: "bg-[#0d2725]/70" },
+	ocean: { accent: "text-sky-300", line: "border-sky-500/30", wash: "bg-sky-950/40" },
+	amber: { accent: "text-[#f0c77f]", line: "border-[#674b23]", wash: "bg-[#2c2111]" },
+	violet: { accent: "text-violet-300", line: "border-violet-500/30", wash: "bg-violet-950/40" },
+} as const
+
+export const Infographic = defineComponent({
+	name: "Infographic",
+	description:
+		"A compact, visually structured summary of supplied information: a clear headline, up to six key metrics, an optional takeaway, and up to four explanatory sections. Use for infographic-style summaries when the source provides enough real facts; omit unsupported values and details.",
+	props: z.object({
+		title: z.string(),
+		subtitle: z.string().optional(),
+		takeaway: z.string().optional(),
+		theme: z.enum(["mint", "ocean", "amber", "violet"]).optional(),
+		metrics: z.array(z.object({ label: z.string(), value: z.string(), detail: z.string().optional(), tone: z.string().optional() })).max(6).optional(),
+		sections: z.array(z.object({ heading: z.string(), body: z.string(), tag: z.string().optional() })).max(4).optional(),
+	}),
+	component: ({ props, bindSource }) => {
+		const palette = infographicPalette[props.theme ?? "mint"]
+		return (
+			<section {...bindSource?.()} className="overflow-hidden rounded-2xl border border-[#243642] bg-[#0b1218]">
+				<header className={cn("border-b px-5 py-4", palette.line, palette.wash)}>
+					<div className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#9fb3ba]">Visual summary</div>
+					<h3 className="text-base font-bold tracking-tight text-white">{props.title}</h3>
+					{props.subtitle && <p className="mt-1 text-xs leading-relaxed text-[#a8bcc3]">{props.subtitle}</p>}
+				</header>
+				<div className="space-y-4 p-4 sm:p-5">
+					{props.takeaway && <p className={cn("rounded-xl border px-3.5 py-3 text-sm font-medium leading-relaxed text-white", palette.line, palette.wash)}>{props.takeaway}</p>}
+					{props.metrics && props.metrics.length > 0 && (
+						<div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+							{props.metrics.map((metric, index) => (
+								<div key={`${metric.label}-${index}`} className={cn("min-w-0 rounded-xl border bg-[#101820] p-3.5", palette.line)}>
+									<div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#9fb3ba]">{metric.label}</div>
+									<div className={cn("mt-1 font-mono text-xl font-extrabold tabular-nums", palette.accent)}>{metric.value}</div>
+									{metric.detail && <p className="mt-1 text-[11px] leading-relaxed text-[#a8bcc3]">{metric.detail}</p>}
+									{metric.tone && <span className={cn("mt-2 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold", toneBadgeClasses(metric.tone))}>{metric.tone}</span>}
+								</div>
+							))}
+						</div>
+					)}
+					{props.sections && props.sections.length > 0 && (
+						<div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+							{props.sections.map((section, index) => (
+								<article key={`${section.heading}-${index}`} className="rounded-xl border border-[#1c2a33] bg-[#101820] p-3.5">
+									<div className="flex items-center justify-between gap-2">
+										<h4 className="text-xs font-bold text-white">{section.heading}</h4>
+										{section.tag && <span className="rounded-full border border-[#243642] bg-[#0b1218] px-2 py-0.5 text-[9px] font-semibold text-[#b2c3c9]">{section.tag}</span>}
+									</div>
+									<p className="mt-1.5 text-xs leading-relaxed text-[#a8bcc3]">{section.body}</p>
+								</article>
+							))}
+						</div>
+					)}
+				</div>
+			</section>
+		)
+	},
+})
+
+const designThemeAccents = {
+	mint: "#14b8a6",
+	ocean: "#3b82f6",
+	sunrise: "#f59e0b",
+	violet: "#a855f7",
+	rose: "#f43f5e",
+	slate: "#94a3b8",
+} as const
+
+export const ThemeFrame = defineComponent({
+	name: "ThemeFrame",
+	description:
+		"A controlled visual theme wrapper for a generated interface section. Select a palette and spacing density; the palette sets OpenUI accent, highlight, and border tokens for nested components. Use when a coherent themed surface improves the answer; do not generate arbitrary CSS.",
+	props: z.object({
+		children: z.array(z.any()),
+		theme: z.enum(["mint", "ocean", "sunrise", "violet", "rose", "slate"]),
+		density: z.enum(["compact", "comfortable", "spacious"]).optional(),
+	}),
+	component: ({ props, renderNode, bindSource }) => {
+		const accent = designThemeAccents[props.theme]
+		const densityClass = props.density === "compact" ? "p-3" : props.density === "spacious" ? "p-6" : "p-4 sm:p-5"
+		const themedStyle = {
+			"--openui-interactive-accent-default": accent,
+			"--openui-interactive-accent-hover": accent,
+			"--openui-highlight": `color-mix(in srgb, ${accent} 12%, transparent)`,
+			"--openui-highlight-subtle": `color-mix(in srgb, ${accent} 6%, transparent)`,
+			"--openui-highlight-strong": `color-mix(in srgb, ${accent} 20%, transparent)`,
+			"--openui-border-interactive": `color-mix(in srgb, ${accent} 42%, var(--openui-border-default))`,
+			borderColor: `color-mix(in srgb, ${accent} 34%, var(--openui-border-default))`,
+			backgroundColor: `color-mix(in srgb, ${accent} 5%, var(--openui-background))`,
+			accentColor: accent,
+		} as React.CSSProperties
+		return (
+			<div {...bindSource?.()} className={cn("w-full rounded-2xl border", densityClass)} style={themedStyle}>
+				<div className="space-y-3">
+					{props.children.map((child, index) => <div key={index}>{renderNode(child)}</div>)}
+				</div>
+			</div>
+		)
+	},
+})
+
 // ---------------------------------------------------------------------------
 // Exported OpenUI Library
 // ---------------------------------------------------------------------------
 
-export const corridorOpenUILibrary = openuiLibrary.extend({
-	components: { add: [
-		AuditStack,
-		AuditGrid,
-		VerdictBanner,
-		MetricTile,
-		FxSpreadCard,
-		FeeAuditTable,
-		EvidenceList,
-		CorridorBarChart,
-		SettlementGateCard,
-		CalloutNote,
-		Sparkline,
-		ProgressBar,
-		Heatmap,
-		Gauge,
-		VisualPlaceholder,
-	] },
+const renderBaseCard = openuiLibrary.components.Card.component
+
+function safeSourceUrl(value?: string): string | undefined {
+	if (!value) return undefined
+	try {
+		const url = new URL(value)
+		return url.protocol === "http:" || url.protocol === "https:" ? url.href : undefined
+	} catch {
+		return undefined
+	}
+}
+
+const UnifiedCard = defineComponent({
+	name: "Card",
+	description:
+		'Full-width OpenUI container supporting general card layouts and chat sources. variant: "card" | "sunk" | "clear"; optional flex direction, gap, alignment, wrapping, and sources [{ title, sourceName, url }].',
+	props: z.object({
+		children: z.array(z.any()),
+		variant: z.enum(["card", "sunk", "clear"]).optional(),
+		direction: z.enum(["row", "column"]).optional(),
+		gap: z.enum(["none", "xs", "s", "m", "l", "xl", "2xl"]).optional(),
+		align: z.enum(["start", "center", "end", "stretch", "baseline"]).optional(),
+		justify: z.enum(["start", "center", "end", "between", "around", "evenly"]).optional(),
+		wrap: z.boolean().optional(),
+		sources: z.array(z.object({ title: z.string(), sourceName: z.string(), url: z.string().optional() })).optional(),
+	}),
+	component: ({ props, renderNode, bindSource }) => {
+		const card = renderBaseCard({
+			props: {
+				children: props.children,
+				variant: props.variant,
+				direction: props.direction,
+				gap: props.gap,
+				align: props.align,
+				justify: props.justify,
+				wrap: props.wrap,
+			},
+			renderNode,
+		} as Parameters<typeof renderBaseCard>[0]) as React.ReactNode
+		return (
+			<div {...bindSource?.()} className="w-full">
+				{card}
+				{props.sources && props.sources.length > 0 && (
+					<div className="-mt-1 flex flex-wrap items-center gap-1.5 px-2 pb-1 text-[10px] text-[#9fb3ba]">
+						<span className="mr-1 font-semibold uppercase tracking-wide text-[#7c929a]">Sources</span>
+						{props.sources.map((source, index) => {
+							const href = safeSourceUrl(source.url)
+							const content = <><span>{source.title}</span><span className="opacity-70"> · {source.sourceName}</span></>
+							return href
+								? <a key={`${source.title}-${index}`} href={href} target="_blank" rel="noopener noreferrer" className="rounded-full border border-[#243642] bg-[#101820] px-2 py-1 transition-colors hover:border-[#75e4c7]/50 hover:text-white">{content}</a>
+								: <span key={`${source.title}-${index}`} className="rounded-full border border-[#243642] bg-[#101820] px-2 py-1">{content}</span>
+						})}
+					</div>
+				)}
+			</div>
+		)
+	},
+})
+
+const corridorComponents = [
+	AuditStack,
+	AuditGrid,
+	VerdictBanner,
+	MetricTile,
+	FxSpreadCard,
+	FeeAuditTable,
+	EvidenceList,
+	CorridorBarChart,
+	SettlementGateCard,
+	CalloutNote,
+	Sparkline,
+	ProgressBar,
+	Heatmap,
+	Gauge,
+	VisualPlaceholder,
+	Thumbnail,
+	Banner,
+	FlowDiagram,
+	Infographic,
+	ThemeFrame,
+]
+
+export const corridorOpenUILibrary = createLibrary({
+	root: "Stack",
+	componentGroups: [
+		...openuiComponentGroups,
+		{
+			name: "Conversation blocks",
+			components: ["FollowUpBlock", "FollowUpItem", "SectionBlock", "SectionItem"],
+			notes: [
+				"Use FollowUpBlock with FollowUpItem for relevant next actions. SectionBlock and SectionItem group longer answers into collapsible sections.",
+			],
+		},
+		{
+			name: "Settlement and visual components",
+			components: corridorComponents.map((component) => component.name),
+			notes: [
+				"Use Banner for prominent general information, Thumbnail for a compact preview of an existing image, FlowDiagram for connected or branching processes, Infographic for compact factual summaries, and ThemeFrame for a controlled palette around a relevant section.",
+				"Corridor-specific components require case data from context or tools; use generic OpenUI components for unrelated topics.",
+			],
+		},
+	],
+	components: [
+		...Object.values(openuiChatLibrary.components).filter((component) => component.name !== "Card"),
+		UnifiedCard,
+		openuiLibrary.components.Stack,
+		openuiLibrary.components.Modal,
+		...corridorComponents,
+	],
 })

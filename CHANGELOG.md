@@ -2,9 +2,27 @@
 
 CorridorAudit release history. Versions follow the policy in [docs/VERSIONING.md](docs/VERSIONING.md). Each release entry records the application scope and verified behavior at that release; it is not limited to files changed in the release commit.
 
-## [Unreleased]
+## [Unreleased] — OpenUI Live Production Integration (2026-12-21 – 2026-12-23)
 
-No unreleased changes.
+Comprehensive **Burn The Chat / OpenUI Live** integration across 61 commits (`b4ba903` → `18edc04` plus the 2026-12-22 layout alignment). Full engineering documentation, diagrams, ADRs, and commit-by-commit chronology: [`docs/openui/README.md`](docs/openui/README.md) and [`docs/openui/08-change-log.md`](docs/openui/08-change-log.md).
+
+### Added
+- **Live LLM OpenUI Lang streaming (`/workspace/openui-live`):** `@openuidev/lang-core@1.3.1`, `@openuidev/react-lang@1.3.1`, `@openuidev/react-ui@0.20.7` (exact pinned); 106-component / 12-group generated spec (`src/lib/openui-library-spec.json`) covering 86 unique upstream general/chat components and 20 app-specific settlement and visual components; 7 provider families (NVIDIA, OpenAI, Gemini, Groq, OpenRouter, Anthropic, Ollama) with real-time thinking deltas, uncapped reasoning, one-pass validation repair, and zero fallback templates.
+- **Persistent conversations & History:** 3 SQLite tables (`openui_conversations`, `openui_messages`, `openui_checkpoints`) and 5 OpenUI API route files; grouped History panel (Today / Previous 7 days / Older / Archived); inline rename, archive/restore, and delete-permanent; work-based auto-naming (invoice ID · corridor · verdict status) with permanent manual-rename protection.
+- **Interruptible streaming:** `AbortController` Stop, 2,000 ms checkpoint throttle, `POST /api/openui/conversations/[id]/checkpoint`, and Continue resuming with last 12 messages plus saved partial output.
+- **Interactive action closure:** `CaseInspectorModal` / Raw Vault navigation, `flag_fee` events appended to the SHA-256 chained `workspace_audit_log` (`/api/openui/fee-flags`), and `resolve_breakpoint` decisions.
+- **Composer & UX:** sticky composer banner with full-width writing area, case `SelectBox`, a single **Live UI** surface, `WaveSpinner` / shimmer running states, and full dark/light theme parity.
+- **Verification gates:** `npm run openui:spec` and `npm run openui:smoke` (offline spec-drift + 4 valid parser fixtures + 1 invalid-program check; `--live` adds 3 live generation checks, including banner and thumbnail rendering).
+- **Expanded model-callable UI coverage:** image thumbnails, feature and notice banners, connected process diagrams, factual infographic summaries, and six controlled theme palettes; the prompt selects components when useful and grounds real case visuals in supplied data.
+- **Documentation:** 10-document OpenUI engineering suite with Mermaid diagrams, SVG figures, data tables, ADRs, and operations guide; global architecture, API, schema, module-map, production status, and root docs updated to 38 routes / 25 tables / 21 test files.
+
+### Removed
+- Removed the Typical Chat mode and its plain-text streaming branch; `/api/openui/stream` now generates OpenUI Lang only.
+- Removed the OpenUI Lang source and Action Log view controls; the generated OpenUI Lang continues to power the Live UI internally.
+
+### Fixed
+- Aligned composer banner and History panel top edges (`sticky top-0`, equal 8px top), symmetric 16px left/right/bottom frame (`has-[aside]:pl-[7px]`, `pt-2 pb-4`), removed 44px bottom strip and right-side dead space when History is open, and converged History from overlay/portal iterations to an inline push panel with internal list scrolling.
+- Loopback HTTP origin handling, trailing SSE buffer flush, `finish_reason` visibility, React `#418` hydration, same-currency 0 bps bars, duplicate case options, and non-fatal streaming prop validation warnings.
 
 ## [0.5.0] - 2026-11-30
 

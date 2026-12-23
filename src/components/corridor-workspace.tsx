@@ -1452,7 +1452,7 @@ export function CorridorWorkspace({
 
 				{/* CENTER MAIN PANEL */}
 				<main className="relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[#1c2a33] bg-[#080d12]">
-					<div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 md:px-5 lg:px-6">
+					<div className="min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-4 md:px-5 lg:px-6 has-[aside]:pl-[7px]">
 					<div className="mb-3 flex items-center justify-between gap-2 border-b border-[#1c2a33] pb-2 md:hidden">
 						<nav className="flex min-w-0 flex-1 gap-1 overflow-x-auto" aria-label="Mobile workspace navigation">
 							{[
@@ -1466,7 +1466,7 @@ export function CorridorWorkspace({
 						</nav>
 						<button type="button" aria-label="Open case inspector" onClick={() => { setRightCollapsed(false); setRightDrawerOpen(true) }} className="shrink-0 rounded border border-[#1c2a33] px-2.5 py-1.5 text-xs font-semibold text-[#c7d3d6]">Cases {verdicts.length}</button>
 					</div>
-					{view === "openui" && (
+					<div className={view === "openui" ? "h-full min-h-0" : "hidden"} aria-hidden={view !== "openui"}>
 						<OpenUILiveView
 							casesMap={casesMap}
 							caseOrder={caseOrder}
@@ -1485,7 +1485,7 @@ export function CorridorWorkspace({
 								openRightInspectorTab("flags")
 							}}
 						/>
-					)}
+					</div>
 
 					{view === "stream" && (
 						<LiveRunConsole

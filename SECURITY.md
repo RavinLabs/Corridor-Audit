@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | :--- | :--- |
-| `0.2.x` (`main`) | Yes |
-| `< 0.2.0` | No |
+| `0.5.x` (`main`) | Yes |
+| `< 0.5.0` | No |
 
 ---
 

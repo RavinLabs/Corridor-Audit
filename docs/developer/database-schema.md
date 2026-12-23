@@ -16,6 +16,9 @@ erDiagram
     workspaces ||--o{ cases : owns
     workspaces ||--o{ review_approvals : governs
     workspaces ||--o{ workspace_audit_log : logs
+    workspaces ||--o{ openui_conversations : owns
+    openui_conversations ||--o{ openui_messages : has
+    openui_conversations ||--o{ openui_checkpoints : resumes
     integrations ||--o{ sync_runs : executes
     cases ||--o| audit_verdicts : produces
     raw_ingestions ||--o{ webhook_receipts : backs
@@ -23,7 +26,7 @@ erDiagram
 
 ---
 
-## All 22 SQLite Tables
+## All 25 SQLite Tables
 
 ### 1. Workspace, Team, Local Users & Policy Tables
 | Table | Primary Key | Encrypted Fields / Notes |
@@ -61,7 +64,16 @@ erDiagram
 | Table | Primary Key | Purpose |
 | :--- | :--- | :--- |
 | `api_rate_limit_buckets` | `bucket_key` | Atomic fixed-window API rate limiter (`window_start_ms`, `request_count`, indexed on `window_start_ms`). |
-| `workspace_audit_log` | `(workspace_id, sequence)` | Append-only hash-chained audit trail (`previous_hash`, `event_hash`, `actor_*`, `action`, `target_*`, `outcome`). Any local DB edit breaks the SHA-256 chain verification. |
+| `workspace_audit_log` | `(workspace_id, sequence)` | Append-only hash-chained audit trail (`previous_hash`, `event_hash`, `actor_*`, `action`, `target_*`, `outcome`). Also stores `openui.fee_flag` events (keyed by `targetId:item`). Any local DB edit breaks the SHA-256 chain verification. |
+
+### 5. OpenUI Live Conversations, Messages & Checkpoints (`schema.ts:405-442`)
+| Table | Primary Key | Purpose |
+| :--- | :--- | :--- |
+| `openui_conversations` | `id` | Workspace-scoped threads (`workspace_id`, `title`, `archived`, `archived_at`, `created_at`, `updated_at`). `ensureOpenUIConversationArchiveColumns()` adds `archived`/`archived_at` idempotently. Indexed on `(workspace_id, updated_at DESC)`. |
+| `openui_messages` | `id` | Ordered turns (`conversation_id`, `workspace_id`, `role IN ('user','assistant')`, `content`, `view_mode`, `case_id`, `seq`, `created_at`), cascading on conversation delete. New assistant turns use `view_mode = 'ui'`; earlier raw/chat values remain readable for legacy history. Indexed on `(conversation_id, seq)`. |
+| `openui_checkpoints` | `id` | Interruptible streaming state (`conversation_id`, `workspace_id`, `status` default `'running'`, `partial_content`, `view_mode`, `case_id`, `created_at`, `updated_at`), cascading on conversation delete. New checkpoints use `view_mode = 'ui'`; earlier raw/chat values are supported when restoring legacy checkpoints. Indexed on `(conversation_id, updated_at DESC)`. |
+
+See [`docs/openui/03-conversations-and-history.md`](../openui/03-conversations-and-history.md) for the ERD, lifecycle state machine, auto-naming algorithm, and checkpoint resume protocol.
 
 ---
 

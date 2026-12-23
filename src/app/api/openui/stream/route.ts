@@ -16,7 +16,6 @@ interface OpenUIRequestBody {
 	caseId?: string
 	conversationId?: string
 	mode?: "case" | "fx" | "approvals" | "compare"
-	outputMode?: "openui" | "chat"
 	appContext?: {
 		openuiActionLog?: unknown[]
 		terminalEvents?: unknown[]
@@ -186,7 +185,7 @@ function pickTargetCaseId(
 
 const OPENUI_SYSTEM_PROMPT = generateSystemPrompt({
 	...OPENUI_LIBRARY_SPEC,
-	preamble: "You are a free-form Generative UI engine. Design the most suitable, creative, practical interactive interface for the user's request. Freely compose any layout from the component library: dashboards with KPI rows, charts, tables, lists, forms, tabs, cards and multi-section pages when the request calls for them. Vary the layout and components to fit the request; never force one fixed template. Prefer corridor components (VerdictBanner, FeeAuditTable, FxSpreadCard, SettlementGateCard, EvidenceList, MetricTile, CorridorBarChart) for real settlement-case requests, and generic components (Stack, Card, OverviewCardBlock, SnippetCardBlock, CompositeCardBlock, BarChart, LineChart, AreaChart, PieChart, Table, Tabs, Form, Steps, EntityList and the rest of the library) for all other requests. FACTUAL RULE: for real loaded cases, numbers, evidence and approvals must come only from the supplied context or tools; never invent case facts and never claim a pending approval that is not in context. For general, hypothetical, educational or demo requests with no supplied dataset, you may create realistic sample data derived from the prompt and label it plainly in the UI as sample data.",
+	preamble: "You are a free-form Generative UI engine with the full combined OpenUI general and chat component library plus this app's settlement and visual components. Design a clear, practical, visually rich interface that fits the user's actual request. Choose from charts, tables, cards, forms, layouts, chat sections, images, thumbnails, banners, diagrams, process flows, infographics, and controlled theme palettes when they improve the answer; the user does not need to name the component first. Select components for their purpose and available data: do not use components randomly, do not force every response into a dashboard, and do not use the whole library at once. Vary composition and visual hierarchy to fit the request. Prefer corridor components (VerdictBanner, FeeAuditTable, FxSpreadCard, SettlementGateCard, EvidenceList, MetricTile, CorridorBarChart) for real settlement-case requests, and generic OpenUI components for other requests. FACTUAL RULE: for real loaded cases and supplied datasets, values, evidence, and approvals must come only from supplied context, calculations from that context, or tools; never invent facts, and never claim a pending approval that is not in context. If needed data is unavailable, state that in the UI or omit the unsupported visual. For general, hypothetical, educational, or demo requests with no supplied dataset, you may create realistic sample data derived from the prompt and label it plainly as sample data.",
 	bindings: true,
 	builtinFunctions: true,
 	toolCalls: true,
@@ -203,6 +202,11 @@ const OPENUI_SYSTEM_PROMPT = generateSystemPrompt({
 		"Include SettlementGateCard only when a real pending approval exists in the supplied context. A recommendation by itself is not a pending approval.",
 		"Use FxSpreadCard only when supplied data supports FX comparison.",
 		"For dashboard, chart, table, report, plan or comparison requests, build a multi-section interface: headline KPI cards first, then charts and tables from the supplied data (or clearly-labelled sample data when none was supplied), then supporting detail. Use generic Stack/Card row and wrap layouts for side-by-side sections.",
+		"Choose a chart from the evidence: LineChart or AreaChart for change over time, BarChart or HorizontalBarChart for category comparisons, PieChart only for parts of a whole, ScatterChart for relationships, and RadarChart for a small number of comparable dimensions. Use custom Sparkline, Heatmap, Gauge, or ProgressBar only when their shape matches the data. Use a chart only when the values and comparison are meaningful.",
+		"Use FlowDiagram for connected or branching processes, dependencies, and decision paths; give each node a unique id and connect real steps with edges. Use Steps for a simple ordered checklist. Use Infographic for a compact, factual visual summary with a few supported metrics and sections.",
+		"Use ThemeFrame when a cohesive palette or spacing treatment improves a section. Choose its palette to suit the subject and status; its supported palettes are controlled design options, not arbitrary CSS. The components do not need to appear in every response.",
+		"Use Banner for a prominent general notice or feature highlight, and VerdictBanner for a real settlement-case verdict. Use Thumbnail or ImageText for compact image previews; use ImageGallery when several real images matter. Only use supplied or clearly relevant real image URLs: never invent URLs, and use VisualPlaceholder when no image asset exists.",
+		"Use any relevant component in the full library, including chat blocks such as SectionBlock and FollowUpBlock. Forms should collect a real requested input or invoke a supported action; never imply that an edit was saved unless a connected tool confirms it.",
 		"Make every response feel designed for that specific prompt: choose the headings, sections, charts and interactions the request needs, and support longer multi-section responses when the request is broad.",
 		"Use only positional arguments exactly as shown in the component signatures. Never invent props, argument names, or components that are not in the library.",
 		"Prefer safe building blocks (Card, CardHeader, TextContent, Stack, charts with Series, Table with Col). If you use OverviewCardBlock, SnippetCardBlock or CompositeCardBlock, every item in the block must have identical structure with all required fields present. For icons use only well-known kebab-case lucide names, otherwise use plain text instead of icon components.",
@@ -211,10 +215,6 @@ const OPENUI_SYSTEM_PROMPT = generateSystemPrompt({
 		"Finish cleanly in this one response: close every statement, keep the program as short as complete allows, and never promise a continuation or follow-up part. If the request is very broad, prioritise the main sections and finish them properly instead of starting endless sections.",
 	],
 })
-
-const TYPICAL_CHAT_SYSTEM_PROMPT = `You are a helpful cross-border payment reconciliation assistant.
-Answer the user's question in normal conversational text (markdown paragraphs and bold labels).
-Do NOT output OpenUI Lang or code blocks. Use only the facts in the JSON context. Never invent numbers. Do not use em-dashes.`
 
 async function streamFromLiveLLM(
 	config: ActiveProviderConfig,
@@ -452,7 +452,6 @@ export async function POST(request: Request) {
 	const prompt = typeof body.prompt === "string" ? body.prompt.trim() : ""
 	if (!prompt) return Response.json({ error: "Enter a question or instruction for OpenUI." }, { status: 400 })
 	const mode = detectMode(prompt, body.mode)
-	const outputMode: "openui" | "chat" = body.outputMode === "chat" ? "chat" : "openui"
 
 	let cases: SettlementCase[] = []
 	let source: "live-cases" | "demo-dataset" = "live-cases"
@@ -542,7 +541,7 @@ export async function POST(request: Request) {
 					conversationId,
 					role: "user",
 					content: prompt,
-					viewMode: outputMode,
+					viewMode: "openui",
 					caseId: selectedId,
 					workspaceId: conversationWorkspaceId,
 				})
@@ -563,7 +562,7 @@ export async function POST(request: Request) {
 			resumeCheckpoint = db.getLatestOpenUICheckpoint(conversationId, conversationWorkspaceId)
 			const created = db.createOpenUICheckpoint({
 				conversationId,
-				viewMode: outputMode,
+				viewMode: "ui",
 				caseId: selectedId,
 				workspaceId: conversationWorkspaceId,
 			})
@@ -664,64 +663,11 @@ export async function POST(request: Request) {
 				return
 			}
 
-			if (outputMode === "chat") {
-				let chatAccum = ""
-				try {
-					send({
-						type: "thinking",
-						text: `Connected to ${providerLabel}. Streaming plain-text chat reply for ${caseId}...\n`,
-					})
-					const fullChat = await streamFromLiveLLM(
-						llmConfig,
-						TYPICAL_CHAT_SYSTEM_PROMPT,
-						`User question: ${prompt}\n\nCase data JSON:\n${JSON.stringify(contextPayload, null, 2).slice(0, 9000)}\n\nWrite a clear plain-text answer comparing all relevant numbers and recommendations.${checkpointNote}`,
-						(delta) => {
-							chatAccum += delta
-							send({ type: "chat_delta", text: delta })
-							maybeSaveCheckpoint(chatAccum)
-						},
-						(thought) => {
-							send({ type: "thinking", text: thought })
-						},
-						request.signal,
-					)
-					if (!fullChat.trim()) {
-						send({
-							type: "error",
-							message: `LLM (${providerLabel}) returned an empty chat response.`,
-						})
-					} else if (conversationValid) {
-						try {
-							getCorridorDb().appendOpenUIMessage({
-								conversationId,
-								role: "assistant",
-								content: fullChat,
-								viewMode: "raw",
-								caseId: selectedId,
-								workspaceId: conversationWorkspaceId,
-							})
-						} catch {}
-						clearCheckpoint()
-					}
-				} catch (err) {
-					saveCheckpoint(chatAccum, "interrupted")
-					try {
-						send({
-							type: "error",
-							message: `LLM request failed (${providerLabel}): ${err instanceof Error ? err.message : String(err)}`,
-						})
-					} catch {}
-				}
-				send({ type: "done" })
-				controller.close()
-				return
-			}
-
 			let streamedSoFar = ""
 			try {
 				send({
 					type: "thinking",
-					text: `Connected to ${providerLabel}. Analyzing ${caseId} evidence and designing live OpenUI Lang interface...\n`,
+					text: `Connected to ${providerLabel}. Analyzing ${caseId} evidence and building the Live UI...\n`,
 				})
 				const historyNote = conversationHistory.length
 					? `\n\nConversation history is in contextPayload.conversationHistory (oldest to newest). Continue this same conversation: use earlier turns for context and do not repeat finished sections unless the user asks to redo them. If the user asks to change or extend the previous interface, still return the complete updated interface in this one response.`

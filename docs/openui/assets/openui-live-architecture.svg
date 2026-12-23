@@ -26,7 +26,7 @@
   <!-- Header -->
   <text x="36" y="42" fill="#75e4c7" font-size="11" font-weight="700" letter-spacing="1.6">CORRIDORAUDIT x OPENUI LANG</text>
   <text x="36" y="68" fill="#ffffff" font-size="22" font-weight="800">OpenUI Live Streaming Architecture</text>
-  <text x="36" y="88" fill="#8fa4ac" font-size="12">Zero-fallback live LLM generation streaming OpenUI Lang into interactive reconciliation components</text>
+  <text x="36" y="88" fill="#8fa4ac" font-size="12">Zero-fallback live LLM generation streaming OpenUI Lang into persistent, interactive, interruptible reconciliation workspaces</text>
 
   <!-- Node 1: Operator -->
   <rect x="36" y="138" width="168" height="126" rx="12" fill="#0d141b" stroke="#2a3f4c" stroke-width="1.5"/>
@@ -40,11 +40,11 @@
   <!-- Node 2: API Route -->
   <rect x="252" y="118" width="194" height="166" rx="12" fill="#0d141b" stroke="#2a3f4c" stroke-width="1.5"/>
   <rect x="268" y="134" width="90" height="20" rx="6" fill="#14232e" stroke="#2a414e"/>
-  <text x="313" y="148" fill="#c7d3d6" font-size="9.5" font-weight="700" text-anchor="middle">NDJSON SSE</text>
+  <text x="313" y="148" fill="#c7d3d6" font-size="9.5" font-weight="700" text-anchor="middle">NDJSON</text>
   <text x="268" y="176" fill="#ffffff" font-size="14" font-weight="700">/api/openui/stream</text>
   <text x="268" y="196" fill="#9cb0b7" font-size="11">1. Load live cases or demo</text>
   <text x="268" y="213" fill="#9cb0b7" font-size="11">2. Smart case auto-pick</text>
-  <text x="268" y="230" fill="#9cb0b7" font-size="11">3. OpenUI Lang / Chat prompt</text>
+  <text x="268" y="230" fill="#9cb0b7" font-size="11">3. Live UI prompt</text>
   <text x="268" y="247" fill="#9cb0b7" font-size="11">4. Strip fences + flush buf</text>
   <text x="268" y="266" fill="#f0c77f" font-size="10" font-family="Consolas, monospace">RBAC: viewer · zero fallback</text>
 
@@ -79,10 +79,11 @@
   <text x="974" y="232" fill="#9cb0b7" font-size="10.5">Source Preview</text>
   <text x="974" y="248" fill="#9cb0b7" font-size="10.5">Fee Flags / Gate</text>
 
-  <!-- Bottom Strip: Persistence & Themes -->
-  <rect x="252" y="324" width="668" height="62" rx="12" fill="#0a1118" stroke="#1c2a33" stroke-width="1.2"/>
-  <text x="276" y="350" fill="#75e4c7" font-size="11" font-weight="700">PERSISTENCE &amp; UX LAYER</text>
-  <text x="276" y="370" fill="#9cb0b7" font-size="11.5">sessionStorage state restore (SSR-safe)  ·  Reasoning trace panel  ·  Typical Chat vs Live UI burn toggle  ·  Dark &amp; Light themes</text>
+  <!-- Bottom Strip: Persistence & UX -->
+  <rect x="36" y="324" width="1050" height="68" rx="12" fill="#0a1118" stroke="#1c2a33" stroke-width="1.2"/>
+  <text x="60" y="350" fill="#75e4c7" font-size="11" font-weight="700">PERSISTENCE, HISTORY &amp; UX LAYER</text>
+  <text x="60" y="370" fill="#9cb0b7" font-size="11">SQLite: openui_conversations · openui_messages · openui_checkpoints (2s throttle, Stop/Continue)  ·  History push panel (rename / archive / delete, auto-naming)</text>
+  <text x="60" y="385" fill="#8fa4ac" font-size="10.5">sessionStorage SSR-safe restore  ·  Reasoning trace + WaveSpinner  ·  Live UI only  ·  Dark &amp; Light themes  ·  16px frame / 8px top</text>
 
   <!-- Arrows -->
   <line x1="204" y1="201" x2="246" y2="201" stroke="#75e4c7" stroke-width="2" marker-end="url(#arrow)"/>

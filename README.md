@@ -19,11 +19,11 @@
 
 > **Stop reading payment audit essays. Answer with live, clickable UI.**
 
-CorridorAudit pairs its **5 concurrent Mozaik reconciliation agents** with a native **`@openuidev/react-lang`** streaming surface (**`OpenUI Live`** at `/workspace/openui-live`). Every reconciliation question is answered by your live configured LLM generating **OpenUI Lang** on the fly, rendering interactive React components while streaming.
+CorridorAudit pairs its **4+1 Mozaik reconciliation agents** (4 parallel specialists + 1 auditor) with a native **`@openuidev/react-lang`** streaming surface (**`OpenUI Live`** at `/workspace/openui-live`). Every reconciliation question is answered by your live configured LLM generating **OpenUI Lang** on the fly, rendering interactive React components while streaming.
 
 ```mermaid
 flowchart LR
-    U["Operator Question\n(Audit / FX / Compare / Approvals)"] --> API["/api/openui/stream\n(NDJSON SSE)"]
+    U["Operator Question\n(Audit / FX / Compare / Approvals)"] --> API["/api/openui/stream\n(NDJSON)"]
     DB["CorridorAudit Cases\n(MT103 · CAMT.053 · CSV · Invoice)"] --> API
     API --> LLM["Live LLM Provider\n(NVIDIA · OpenAI · Gemini · Groq\nOpenRouter · Anthropic · Ollama)"]
     LLM -- "Thinking deltas" --> THINK["Reasoning Trace Panel\n(Real-time collapsible stream)"]
@@ -33,6 +33,8 @@ flowchart LR
 ```
 
 ### Custom OpenUI Lang Component Library ([`src/lib/openui-corridor.tsx`](./src/lib/openui-corridor.tsx))
+
+The generated library exposes **106 model-callable components in 12 groups**: 86 unique upstream OpenUI general/chat components plus 20 CorridorAudit components. The model can choose charts, tables, forms, image and thumbnail cards, banners, connected process diagrams, factual infographics, and controlled theme palettes when they fit the request. It must use supplied facts for real cases and never invent image URLs or unsupported values. See the [complete component inventory](./docs/openui/component-library.md).
 
 | Component | Purpose | Interactive Actions |
 | :--- | :--- | :--- |
@@ -45,13 +47,20 @@ flowchart LR
 | **`CorridorBarChart`** | Ranked cross-corridor leakage comparison chart | Generated dynamically on multi-corridor questions |
 | **`SettlementGateCard`** | Human-in-the-loop approval gate with audit note input | One-click **Approve / Reject & Open Dispute / Hold** (`resolve_breakpoint`) |
 | **`CalloutNote`** | Concise rationale and recommended next steps | Tone-styled callout card |
+| **`Thumbnail` / `Banner`** | Accessible image previews and prominent notices or feature highlights | Any image uses a supplied real URL |
+| **`FlowDiagram` / `Infographic`** | Connected or branching process maps and compact visual summaries | Real-case details are grounded; sample data is labelled |
+| **`ThemeFrame`** | Applies a consistent palette and spacing to a generated section | Six controlled palettes; no arbitrary CSS |
+| **`Sparkline` / `ProgressBar` / `Heatmap` / `Gauge` / `VisualPlaceholder`** | Small visual summaries and decorative placeholders | Data-backed values or clearly marked placeholders |
 
 ### Key OpenUI Live Capabilities
 - **100% live LLM generation (zero fallback templates):** Streams directly from your configured provider (`NVIDIA`, `OpenAI`, `Gemini`, `Groq`, `OpenRouter`, `Anthropic`, or local `Ollama`) with **real-time thinking/reasoning deltas**.
-- **Typical Chat vs. Live UI comparison:** Switch to **`Typical Chat`** to stream a real plain-text answer from the same LLM on the same case data, then click **`Burn this into OpenUI`**.
-- **OpenUI Lang source tab:** Inspect the exact live OpenUI Lang program emitted by the model.
+- **Interactive Live UI:** Review case evidence and use supported actions directly in the rendered interface.
+- **Rich visual composition:** The model can select from the complete registered component library, including charts, tables, forms, images, thumbnails, banners, flows, infographics, and controlled palettes, when the request and available information support them.
+- **Persistent conversations & History:** SQLite threads with work-based auto-naming (invoice ID · corridor · verdict status), grouped by Today / Previous 7 days / Older / Archived, with rename, archive/restore, and delete-permanent actions in an inline push panel.
+- **Interruptible streaming:** Stop anytime and **Continue** from a 2-second-throttled partial output checkpoint with full conversation history.
 - **Session state persistence:** Switching tabs or refreshing restores your prompt, reasoning trace, rendered UI, flagged count, and action log via `sessionStorage` (SSR-safe hydration).
-- **Full Dark & Light themes** with smooth `framer-motion` transitions on the rounded-square case selector dropdown.
+- **Full Dark & Light themes** with `framer-motion` dropdown transitions, `WaveSpinner` running states, and an aligned 16px / 8px panel spacing contract.
+- **Complete engineering docs:** [10-document OpenUI suite](./docs/openui/README.md) with architecture figures, Mermaid diagrams, tables, ADRs, API contracts, and the full 61-commit chronology.
 
 ### Quickstart (OpenUI Live)
 ```bash
@@ -84,7 +93,8 @@ Read the complete technical & product Case Study in **[`docs/Case Study/`](./doc
 | **[06 · Outputs, Disputes & ROI](./docs/Case%20Study/06-outputs-disputes-and-roi.md)** | Worked `€5,000` EUR→USD example, dispute letters & B2C/B2B ROI |
 | **[07 · Security, Hashing & Data Protection](./docs/Case%20Study/07-security-hashing-and-data-protection.md)** | Security boundaries, configurable webhook HMAC checks, SHA-256 fingerprints & data-protection controls |
 | **[Implementation Architecture](./docs/ARCHITECTURE.md)** | Module-by-module codebase & runtime implementation notes |
-| **[Developer Engineering Docs](./docs/developer/README.md)** | Full API reference (33 routes), 22-table SQLite schema, codebase module map, checkpoints & `.env`/security config |
+| **[OpenUI Live Engineering Docs](./docs/openui/README.md)** | 10-document OpenUI suite: architecture, streaming protocol, conversations/checkpoints/History, layout & theming, APIs, operations, ADRs, 61-commit chronology, SVG figures |
+| **[Developer Engineering Docs](./docs/developer/README.md)** | Full API reference (38 routes), 25-table SQLite schema, codebase module map, checkpoints & `.env`/security config |
 | **[2-Minute Demo Guide](./docs/DEMO-GUIDE.md)** | Step-by-step walkthrough: sidebar drag-and-drop upload, live Mozaik stream, breakpoint & `.pdf`/`.csv`/`.txt`/`.json` preview |
 
 ![CorridorAudit Implementation Architecture Blueprint](./docs/Case%20Study/assets/architecture-blueprint.svg)

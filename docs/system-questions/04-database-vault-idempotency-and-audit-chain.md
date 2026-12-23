@@ -15,7 +15,7 @@
 
 ## 2. Encrypted Vault Columns & Indexed Operational Columns
 
-SQLite runs with `PRAGMA journal_mode = WAL;` and `PRAGMA foreign_keys = ON;`. Across **22 tables**, explicit `*_encrypted INTEGER` flags allow seamless in-place migration while protecting:
+SQLite runs with `PRAGMA journal_mode = WAL;` and `PRAGMA foreign_keys = ON;`. Across **25 tables**, explicit `*_encrypted INTEGER` flags allow seamless in-place migration while protecting:
 
 | Table | Encrypted Column(s) | Purpose |
 | :--- | :--- | :--- |

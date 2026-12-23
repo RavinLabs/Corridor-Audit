@@ -6,4 +6,5 @@ export { Agents } from './Agents';
 export { Settings } from './Settings';
 export { Providers } from './Providers';
 export { CorridorSummary } from './CorridorSummary';
+export { OpenUI } from './OpenUI';
 export { Cta } from './Cta';

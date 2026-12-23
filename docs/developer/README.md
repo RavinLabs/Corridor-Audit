@@ -15,7 +15,7 @@ flowchart TB
     end
 
     subgraph Vault["2. Persistence & Vault (src/core/db + src/core/security)"]
-        DB[("SQLite WAL\n22 Tables")]
+        DB[("SQLite WAL\n25 Tables")]
         AES["AES-256-GCM Vault\n(CORRIDOR_VAULT_KEY)"]
         LOG["Tamper-Evident\nworkspace_audit_log"]
     end
@@ -44,9 +44,9 @@ flowchart TB
 
 | Document | Scope |
 | :--- | :--- |
-| **[OpenUI Lang Integration](../openui/README.md)** | Live LLM OpenUI Lang streaming architecture, 10-component library, `POST /api/openui/stream` NDJSON protocol, thinking deltas, clickable actions, and SVG/Mermaid diagrams |
-| **[API Endpoints Reference](./api-reference.md)** | All `/api/*` route files (including `/api/openui/stream`), HTTP methods, RBAC roles, request/response contracts, and `?format=pdf\|csv\|txt\|json&preview=1` |
-| **[Database Schema & Vault](./database-schema.md)** | All 22 SQLite tables (including `case_sequences`, `case_checkpoints`, and `case_trajectory_events`), columns, foreign keys, leases, WAL backup, and AES-256-GCM encryption boundaries |
+| **[OpenUI Live Documentation Hub](../openui/README.md)** | 10-document engineering suite covering live LLM OpenUI Lang streaming, the 106-component / 12-group library (86 upstream + 20 app-specific), conversations/checkpoints/History, layout & theming, API contracts, ADRs, operations, and the documented 61-commit integration chronology |
+| **[API Endpoints Reference](./api-reference.md)** | All 38 `/api/*` route files (including all 5 `/api/openui/*` routes), HTTP methods, RBAC roles, request/response contracts, and `?format=pdf\|csv\|txt\|json&preview=1` |
+| **[Database Schema & Vault](./database-schema.md)** | All 25 SQLite tables (including `case_sequences`, `case_checkpoints`, `case_trajectory_events`, and the 3 `openui_*` tables), columns, foreign keys, leases, WAL backup, and AES-256-GCM encryption boundaries |
 | **[Dynamic Execution Layer](./execution-layer.md)** | Phase 0 Lead-LLM `delegate_subagents`, Phase 1 parallel subagents, Phase 2 `specialist.ready` barrier, `rerun_specialist_agent`, rate-limit pause checkpoints, and `LiveRunConsole` / `AgentTraceTree` SSE rendering |
 | **[Codebase Module Map](./module-map.md)** | Complete file-by-file map of `src/core/`, `src/runtime/`, `src/components/`, `src/operations/`, and `tests/` |
 | **[Environment & Security Config](./env-and-security.md)** | Every `.env` variable, Cognito/local RBAC, SSRF DNS pinning, webhook signatures, and ClamAV scanning |

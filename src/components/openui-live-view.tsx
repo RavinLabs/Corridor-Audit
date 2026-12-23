@@ -2,14 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import {
+	ArrowDown,
 	Archive,
 	ArchiveRestore,
 	Check,
-	CheckCircle2,
-	Code2,
-	Flame,
 	History,
-	MessageSquareText,
 	Pencil,
 	Play,
 	Plus,
@@ -43,8 +40,6 @@ interface OpenUILiveViewProps {
 	setActionLog: React.Dispatch<React.SetStateAction<Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>>>
 	terminalEvents: Array<{ id: string; timestamp: string; kind: string; text: string; agentName?: string; toolName?: string; caseId: string }>
 }
-
-type ViewMode = "ui" | "raw" | "source" | "log"
 
 const ACTIVE_CONVERSATION_KEY = "corridor-openui-active-conversation-v1"
 
@@ -130,12 +125,6 @@ interface CachedOpenUIState {
 	prompt: string
 	selectedCaseId: string
 	resolvedCaseId: string
-	viewMode: ViewMode
-	openuiResponse: string
-	thinkingText: string
-	showThinking: boolean
-	rawText: string
-	chatLiveStreamed: boolean
 	flaggedCount: number
 	actionLog: Array<{ id: string; message: string; status: "ok" | "info" | "warn"; ts: string }>
 }
@@ -177,16 +166,12 @@ export function OpenUILiveView({
 
 	const [prompt, setPrompt] = useState("")
 	const [selectedCaseId, setSelectedCaseId] = useState<string>(activeCaseId ?? "")
-	const [viewMode, setViewMode] = useState<ViewMode>("ui")
 	const [openuiResponse, setOpenuiResponse] = useState<string>("")
 	const [thinkingText, setThinkingText] = useState<string>("")
 	const [showThinking, setShowThinking] = useState<boolean>(false)
-	const [rawText, setRawText] = useState<string>("")
-	const [chatLiveStreamed, setChatLiveStreamed] = useState<boolean>(false)
 	const thinkingEndRef = useRef<HTMLDivElement | null>(null)
 	const [resolvedCaseId, setResolvedCaseId] = useState<string>("")
 	const [isStreaming, setIsStreaming] = useState(false)
-	const [burning, setBurning] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const actionLog = externalActionLog
 	const setActionLog = setExternalActionLog
@@ -194,60 +179,96 @@ export function OpenUILiveView({
 	const [activeConversationId, setActiveConversationId] = useState<string | null>(null)
 	const [activeConversationTitle, setActiveConversationTitle] = useState("")
 	const [turns, setTurns] = useState<ConversationTurn[]>([])
+	const conversationScrollRef = useRef<HTMLDivElement | null>(null)
+	const conversationContentRef = useRef<HTMLDivElement | null>(null)
+	const followConversationRef = useRef(true)
+	const [showJumpToLatest, setShowJumpToLatest] = useState(false)
 	const [checkpoint, setCheckpoint] = useState<{ id: string; partialContent: string; viewMode: string } | null>(null)
 	const checkpointIdRef = useRef<string>("")
-	const streamOutputModeRef = useRef<"openui" | "chat">("openui")
+	const streamCheckpointIdRef = useRef<string>("")
 	const [historyOpen, setHistoryOpen] = useState(false)
 	const [conversations, setConversations] = useState<ConversationListItem[]>([])
 	const [renamingId, setRenamingId] = useState<string | null>(null)
 	const [renameText, setRenameText] = useState("")
 	const [historyClosing, setHistoryClosing] = useState(false)
 	const abortRef = useRef<AbortController | null>(null)
-	const autoStartedRef = useRef(false)
-	const modeBarRef = useRef<HTMLDivElement>(null)
-	const modeButtonRefs = useRef<Partial<Record<string, HTMLButtonElement | null>>>({})
-	const [modeThumb, setModeThumb] = useState<{ left: number; width: number } | null>(null)
+	const activeConversationIdRef = useRef<string | null>(activeConversationId)
+	const localStreamConversationIdRef = useRef<string | null>(null)
+	const threadLoadRevisionRef = useRef(0)
+	const messageCountByConversationRef = useRef(new Map<string, number>())
+	const optimisticTurnRef = useRef<{ conversationId: string; turn: ConversationTurn; baselineMessageCount: number } | null>(null)
+	useEffect(() => { activeConversationIdRef.current = activeConversationId }, [activeConversationId])
 	const workContextRef = useRef({ casesMap, caseOrder, activeCaseId, selectedCaseId })
 	workContextRef.current = { casesMap, caseOrder, activeCaseId, selectedCaseId }
 	const activeTitleRef = useRef("")
 	const manualTitleIdsRef = useRef<Set<string>>(new Set())
 	const autoTitleByIdRef = useRef<Map<string, string>>(new Map())
+	const showActiveStream = !isStreaming || localStreamConversationIdRef.current === activeConversationId
+
+	useEffect(() => {
+		const node = conversationScrollRef.current
+		if (!node) return
+		const onScroll = () => {
+			const distanceFromBottom = Math.max(0, node.scrollHeight - node.clientHeight - node.scrollTop)
+			const shouldFollow = distanceFromBottom <= 36
+			followConversationRef.current = shouldFollow
+			setShowJumpToLatest(!shouldFollow)
+		}
+		node.addEventListener("scroll", onScroll, { passive: true })
+		const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+			if (followConversationRef.current && node.clientHeight > 0) node.scrollTop = node.scrollHeight
+		})
+		resizeObserver?.observe(node)
+		if (conversationContentRef.current) resizeObserver?.observe(conversationContentRef.current)
+		return () => {
+			node.removeEventListener("scroll", onScroll)
+			resizeObserver?.disconnect()
+		}
+	}, [])
+
+	useEffect(() => {
+		followConversationRef.current = true
+		setShowJumpToLatest(false)
+	}, [activeConversationId])
+
+	useEffect(() => {
+		const node = conversationScrollRef.current
+		if (followConversationRef.current && node && node.clientHeight > 0) node.scrollTop = node.scrollHeight
+	}, [activeConversationId, isStreaming, openuiResponse, showThinking, thinkingText, turns])
 
 	useEffect(() => {
 		activeTitleRef.current = activeConversationTitle
 	}, [activeConversationTitle])
 
-	useEffect(() => {
-		const measure = () => {
-			const active = modeButtonRefs.current[viewMode]
-			const bar = modeBarRef.current
-			if (!active || !bar) return
-			const barRect = bar.getBoundingClientRect()
-			const btnRect = active.getBoundingClientRect()
-			setModeThumb({ left: btnRect.left - barRect.left, width: btnRect.width })
-		}
-		measure()
-		const raf = requestAnimationFrame(measure)
-		window.addEventListener("resize", measure)
-		return () => {
-			cancelAnimationFrame(raf)
-			window.removeEventListener("resize", measure)
-		}
-	}, [viewMode])
-
 	// Load a saved conversation thread from the server and show its finished turns.
 	const loadThread = useCallback(async (id: string) => {
+		if (activeConversationIdRef.current !== id) return false
+		const revision = ++threadLoadRevisionRef.current
 		try {
 			const res = await fetch(`/api/openui/conversations/${encodeURIComponent(id)}`, { cache: "no-store" })
-			if (!res.ok) return false
+			if (!res.ok) {
+				if (res.status === 404 && activeConversationIdRef.current === id) {
+					activeConversationIdRef.current = null
+					setActiveConversationId(null)
+					setActiveConversationTitle("")
+					setTurns([])
+					setCheckpoint(null)
+					checkpointIdRef.current = ""
+					try {
+						window.localStorage.removeItem(ACTIVE_CONVERSATION_KEY)
+					} catch {}
+				}
+				return false
+			}
 			const data = (await res.json()) as {
 				conversation?: { title?: string }
 				messages?: Array<{ id: string; role: string; content: string; viewMode?: string; caseId?: string | null; createdAt?: string }>
-				checkpoint?: { id: string; partialContent: string; viewMode?: string } | null
+				checkpoint?: { id: string; partialContent: string; viewMode?: string; status?: string } | null
 			}
+			const messages = data.messages ?? []
 			const paired: ConversationTurn[] = []
 			let pending: ConversationTurn | null = null
-			for (const m of data.messages ?? []) {
+			for (const m of messages) {
 				if (m.role === "user") {
 					if (pending) paired.push(pending)
 					pending = { id: m.id, userText: m.content, caseId: m.caseId ?? null, viewMode: m.viewMode ?? "ui", assistantText: "", createdAt: m.createdAt ?? "" }
@@ -260,16 +281,33 @@ export function OpenUILiveView({
 					paired.push({ id: m.id, userText: "", caseId: m.caseId ?? null, viewMode: m.viewMode ?? "ui", assistantText: m.content, createdAt: m.createdAt ?? "" })
 				}
 			}
-			if (pending) paired.push(pending)
+			if (pending) {
+				// Show saved partial output after navigation or reload, including a stream
+				// that was interrupted when the page closed.
+				if (localStreamConversationIdRef.current !== id && data.checkpoint?.partialContent.trim()) {
+					pending.assistantText = data.checkpoint.partialContent
+					const checkpointMode = data.checkpoint.viewMode ?? pending.viewMode
+					pending.viewMode = checkpointMode === "chat" ? "raw" : checkpointMode === "openui" ? "ui" : checkpointMode
+				}
+				paired.push(pending)
+			}
+			const optimisticTurn = optimisticTurnRef.current
+			if (optimisticTurn?.conversationId === id) {
+				const sentAt = Date.parse(optimisticTurn.turn.createdAt)
+				const persisted = messages.slice(optimisticTurn.baselineMessageCount).some((message) => {
+					if (message.role !== "user" || message.content !== optimisticTurn.turn.userText) return false
+					const messageTime = Date.parse(message.createdAt ?? "")
+					return !Number.isFinite(messageTime) || !Number.isFinite(sentAt) || messageTime >= sentAt - 10_000
+				})
+				if (persisted) optimisticTurnRef.current = null
+				else paired.push(optimisticTurn.turn)
+			}
+			if (revision !== threadLoadRevisionRef.current || activeConversationIdRef.current !== id) return false
+			messageCountByConversationRef.current.set(id, messages.length)
 			setTurns(paired)
 			setCheckpoint(data.checkpoint?.partialContent?.trim() ? { id: data.checkpoint.id, partialContent: data.checkpoint.partialContent, viewMode: data.checkpoint.viewMode ?? "ui" } : null)
 			checkpointIdRef.current = data.checkpoint?.id ?? ""
 			setActiveConversationTitle(data.conversation?.title ?? "")
-			setOpenuiResponse("")
-			setRawText("")
-			setThinkingText("")
-			setPrompt("")
-			setError(null)
 			return true
 		} catch {
 			return false
@@ -289,10 +327,22 @@ export function OpenUILiveView({
 		if (historyOpen) void loadConversations()
 	}, [historyOpen, activeConversationId, loadConversations])
 
+	// Keep the active transcript current while idle, streaming, or hidden behind
+	// another workspace view. Refresh the history list while its drawer is open.
+	useEffect(() => {
+		if (!activeConversationId) return
+		const timer = window.setInterval(() => {
+			void loadThread(activeConversationId)
+			if (historyOpen) void loadConversations()
+		}, 1500)
+		return () => window.clearInterval(timer)
+	}, [activeConversationId, historyOpen, loadConversations, loadThread])
+
 	useEffect(() => {
 		try {
 			const savedId = window.localStorage.getItem(ACTIVE_CONVERSATION_KEY)
 			if (savedId) {
+				activeConversationIdRef.current = savedId
 				setActiveConversationId(savedId)
 				void loadThread(savedId)
 			}
@@ -300,7 +350,9 @@ export function OpenUILiveView({
 		const onOpenConversation = (event: Event) => {
 			const id = (event as CustomEvent<{ id?: string }>).detail?.id
 			if (!id) return
+			activeConversationIdRef.current = id
 			setActiveConversationId(id)
+			setError(null)
 			try {
 				window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, id)
 			} catch {}
@@ -316,12 +368,11 @@ export function OpenUILiveView({
 			if (saved.prompt) setPrompt(saved.prompt)
 			setSelectedCaseId(saved.selectedCaseId ?? "")
 			setResolvedCaseId(saved.resolvedCaseId ?? "")
-			setViewMode(saved.viewMode ?? "ui")
-			setOpenuiResponse(saved.openuiResponse ?? "")
-			setThinkingText(saved.thinkingText ?? "")
-			setShowThinking(Boolean(saved.showThinking))
-			setRawText(saved.rawText ?? "")
-			setChatLiveStreamed(Boolean(saved.chatLiveStreamed))
+			// Stream output is persisted with the conversation/checkpoint on the server.
+			// Rehydrating it from sessionStorage can attach an old response to another chat.
+			setOpenuiResponse("")
+			setThinkingText("")
+			setShowThinking(false)
 			setFlaggedCount(saved.flaggedCount ?? 0)
 			setActionLog(Array.isArray(saved.actionLog) ? saved.actionLog : [])
 		}
@@ -334,12 +385,6 @@ export function OpenUILiveView({
 			prompt,
 			selectedCaseId,
 			resolvedCaseId,
-			viewMode,
-			openuiResponse,
-			thinkingText,
-			showThinking,
-			rawText,
-			chatLiveStreamed,
 			flaggedCount,
 			actionLog,
 		})
@@ -347,12 +392,6 @@ export function OpenUILiveView({
 		prompt,
 		selectedCaseId,
 		resolvedCaseId,
-		viewMode,
-		openuiResponse,
-		thinkingText,
-		showThinking,
-		rawText,
-		chatLiveStreamed,
 		flaggedCount,
 		actionLog,
 	])
@@ -379,15 +418,37 @@ export function OpenUILiveView({
 			nextPrompt: string,
 			mode?: "case" | "fx" | "approvals" | "compare",
 			overrideCaseId?: string,
-			outputMode: "openui" | "chat" = "openui",
 		) => {
-			abortRef.current?.abort()
+			if (abortRef.current && !abortRef.current.signal.aborted) {
+				setError("A response is already running. Stop it or wait for it to finish before sending another question.")
+				return
+			}
 			const controller = new AbortController()
 			abortRef.current = controller
-			streamOutputModeRef.current = outputMode
+			streamCheckpointIdRef.current = ""
+			followConversationRef.current = true
+			setShowJumpToLatest(false)
+			setPrompt((current) => current === nextPrompt ? "" : current)
+			const optimisticTurn: ConversationTurn = {
+				id: `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+				userText: nextPrompt,
+				caseId: overrideCaseId !== undefined ? overrideCaseId || null : selectedCaseId || null,
+				viewMode: "ui",
+				assistantText: "",
+				createdAt: new Date().toISOString(),
+			}
+			const appendOptimisticTurn = (conversationId: string) => {
+				optimisticTurnRef.current = {
+					conversationId,
+					turn: optimisticTurn,
+					baselineMessageCount: messageCountByConversationRef.current.get(conversationId) ?? 0,
+				}
+				setTurns((previous) => [...previous, optimisticTurn])
+			}
 
 			// Ensure every prompt belongs to a saved conversation (created on first send).
 			let convId = activeConversationId
+			if (convId) appendOptimisticTurn(convId)
 			const sendContext = workContextRef.current
 			const titleBeforeSend = activeTitleRef.current
 			const derivedTitleAtSend = deriveConversationTitle(
@@ -412,7 +473,9 @@ export function OpenUILiveView({
 							createdNow = true
 							autoTitleByIdRef.current.set(convId, cdata.conversation?.title ?? derivedTitleAtSend)
 							setActiveConversationId(convId)
+							activeConversationIdRef.current = convId
 							setActiveConversationTitle(cdata.conversation?.title ?? derivedTitleAtSend)
+							appendOptimisticTurn(convId)
 							try {
 								window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, convId)
 							} catch {}
@@ -422,6 +485,14 @@ export function OpenUILiveView({
 			}
 
 			// Auto-name only placeholder/new conversations — never a manual rename.
+			if (!convId) {
+				setPrompt((current) => current || nextPrompt)
+				setError("Could not save this conversation. Please try again.")
+				if (abortRef.current === controller) abortRef.current = null
+				return
+			}
+			localStreamConversationIdRef.current = convId
+
 			const mayAutoRename = (id: string | null) =>
 				!!id &&
 				!manualTitleIdsRef.current.has(id) &&
@@ -432,7 +503,7 @@ export function OpenUILiveView({
 			const applyAutoTitle = (id: string, title: string) => {
 				if (!title || title === "New chat") return
 				autoTitleByIdRef.current.set(id, title)
-				setActiveConversationTitle(title)
+				if (activeConversationIdRef.current === id) setActiveConversationTitle(title)
 				setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)))
 				void fetch(`/api/openui/conversations/${encodeURIComponent(id)}`, {
 					method: "PATCH",
@@ -446,14 +517,7 @@ export function OpenUILiveView({
 
 			setError(null)
 			setIsStreaming(true)
-			if (outputMode === "chat") {
-				setRawText("")
-				setChatLiveStreamed(true)
-			} else {
-				setOpenuiResponse("")
-				setRawText("")
-				setChatLiveStreamed(false)
-			}
+			setOpenuiResponse("")
 			setThinkingText("")
 			setShowThinking(true)
 			setFlaggedCount(0)
@@ -465,7 +529,6 @@ export function OpenUILiveView({
 					body: JSON.stringify({
 						prompt: nextPrompt,
 						mode,
-						outputMode,
 						caseId: overrideCaseId !== undefined ? (overrideCaseId || undefined) : (selectedCaseId || undefined),
 						conversationId: convId || undefined,
 						appContext: {
@@ -485,7 +548,6 @@ export function OpenUILiveView({
 				const decoder = new TextDecoder()
 				let buffer = ""
 				let acc = ""
-				let chatAcc = ""
 				let thoughtAcc = ""
 
 				while (true) {
@@ -509,14 +571,16 @@ export function OpenUILiveView({
 							  }
 							| { type: "error"; message: string }
 							| { type: "thinking"; text: string }
-							| { type: "chat_delta"; text: string }
 							| { type: "replace"; text: string }
 							| { type: "delta"; text: string }
 							| { type: "done" }
 						if (evt.type === "meta") {
-							setResolvedCaseId(evt.caseId)
+							if (activeConversationIdRef.current === convId) setResolvedCaseId(evt.caseId)
 							resolvedCaseIdAtMeta = evt.caseId
-							if (evt.checkpointId) checkpointIdRef.current = evt.checkpointId
+							if (evt.checkpointId) {
+								streamCheckpointIdRef.current = evt.checkpointId
+								if (activeConversationIdRef.current === convId) checkpointIdRef.current = evt.checkpointId
+							}
 							const ctxNow = workContextRef.current
 							const refinedTitle = deriveConversationTitle(nextPrompt, evt.caseId, ctxNow.casesMap, ctxNow.caseOrder)
 							const autoTitleNow = createdNow ? derivedTitleAtSend : titleBeforeSend
@@ -524,26 +588,22 @@ export function OpenUILiveView({
 								applyAutoTitle(convId, refinedTitle)
 							}
 						} else if (evt.type === "error") {
-							setError(evt.message)
+							if (activeConversationIdRef.current === convId) setError(evt.message)
 						} else if (evt.type === "thinking") {
 							thoughtAcc += evt.text
-							setThinkingText(thoughtAcc)
-							thinkingEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
-						} else if (evt.type === "chat_delta") {
-							chatAcc += evt.text
-							setRawText(chatAcc)
+							if (activeConversationIdRef.current === convId) setThinkingText(thoughtAcc)
 						} else if (evt.type === "replace") {
 							acc = evt.text
-							setOpenuiResponse(acc)
+							if (activeConversationIdRef.current === convId) setOpenuiResponse(acc)
 						} else if (evt.type === "delta") {
 							acc += evt.text
-							setOpenuiResponse(acc)
+							if (activeConversationIdRef.current === convId) setOpenuiResponse(acc)
 						} else if (evt.type === "done") {
-							if (acc.trim() || chatAcc.trim()) setShowThinking(false)
+							if (acc.trim() && activeConversationIdRef.current === convId) setShowThinking(false)
 						}
 					}
 				}
-				if (convId && !controller.signal.aborted) {
+				if (convId && !controller.signal.aborted && activeConversationIdRef.current === convId) {
 					await loadThread(convId)
 					if (mayAutoRename(convId)) {
 						const ctxDone = workContextRef.current
@@ -559,62 +619,42 @@ export function OpenUILiveView({
 				}
 			} catch (err) {
 				if ((err as { name?: string })?.name === "AbortError") return
-				setError(err instanceof Error ? err.message : String(err))
+				if (activeConversationIdRef.current === convId) setError(err instanceof Error ? err.message : String(err))
 			} finally {
-				setIsStreaming(false)
+				if (abortRef.current === controller) {
+					abortRef.current = null
+					if (localStreamConversationIdRef.current === convId) localStreamConversationIdRef.current = null
+					setIsStreaming(false)
+					setOpenuiResponse("")
+					setThinkingText("")
+					setShowThinking(false)
+					if (convId) void loadThread(convId)
+					void loadConversations()
+				}
 			}
 		},
-		[selectedCaseId, activeConversationId, loadThread],
+		[selectedCaseId, activeConversationId, loadConversations, loadThread],
 	)
 
-	// Auto-stream only when no saved session state exists yet
-	useEffect(() => {
-		if (autoStartedRef.current) return
-		autoStartedRef.current = true
-		const existing = readCachedState()
-		if (existing?.openuiResponse?.trim() || existing?.rawText?.trim()) {
-			return () => abortRef.current?.abort()
-		}
-		return () => abortRef.current?.abort()
-	}, [activeCaseId, runStream])
-
-	const handleBurnToggle = () => {
-		if (viewMode === "raw") {
-			setBurning(true)
-			setTimeout(() => {
-				setViewMode("ui")
-				setBurning(false)
-			}, 320)
-		} else {
-			setViewMode("raw")
-		}
-	}
-
 	const handleStop = () => {
-		const partial = streamOutputModeRef.current === "chat" ? rawText : openuiResponse
-		const convId = activeConversationId
-		const cpId = checkpointIdRef.current
+		const partial = openuiResponse
+		const convId = localStreamConversationIdRef.current
+		const cpId = streamCheckpointIdRef.current
 		abortRef.current?.abort()
-		if (convId && cpId && partial.trim()) {
-			const viewModeForSave = streamOutputModeRef.current === "chat" ? "raw" : "ui"
+		if (convId && activeConversationIdRef.current === convId && cpId && partial.trim()) {
+			const viewModeForSave = "ui"
 			setCheckpoint({ id: cpId, partialContent: partial, viewMode: viewModeForSave })
 			void fetch(`/api/openui/conversations/${encodeURIComponent(convId)}/checkpoint`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ checkpointId: cpId, partialContent: partial, status: "interrupted", viewMode: viewModeForSave, caseId: selectedCaseId || undefined }),
-			}).catch(() => {})
+			}).then(() => loadThread(convId)).catch(() => {})
 		}
 	}
 
 	const handleContinue = () => {
 		if (checkpoint?.partialContent) {
-			if (checkpoint.viewMode === "raw" || checkpoint.viewMode === "chat") {
-				setViewMode("raw")
-				setRawText(checkpoint.partialContent)
-			} else {
-				setViewMode("ui")
-				setOpenuiResponse(checkpoint.partialContent)
-			}
+			setOpenuiResponse(checkpoint.partialContent)
 			setShowThinking(true)
 		}
 		void runStream("Continue exactly where you left off. Complete the previous response from the saved checkpoint and return the complete finished result.")
@@ -635,7 +675,6 @@ export function OpenUILiveView({
 	}
 
 	const handleNewChat = useCallback(async () => {
-		abortRef.current?.abort()
 		const ctx = workContextRef.current
 		const initialTitle = deriveConversationTitle(
 			"",
@@ -662,12 +701,22 @@ export function OpenUILiveView({
 				}
 			}
 		} catch {}
+		if (!newId) {
+			try {
+				window.localStorage.removeItem(ACTIVE_CONVERSATION_KEY)
+			} catch {}
+		}
+		activeConversationIdRef.current = newId
 		setActiveConversationId(newId)
+		setActiveConversationTitle(newId ? initialTitle : "")
 		setTurns([])
 		setPrompt("")
-		setOpenuiResponse("")
-		setRawText("")
-		setThinkingText("")
+		if (!abortRef.current || abortRef.current.signal.aborted) {
+			setOpenuiResponse("")
+			setThinkingText("")
+		}
+		setCheckpoint(null)
+		checkpointIdRef.current = ""
 		setError(null)
 		setResolvedCaseId("")
 	}, [])
@@ -892,11 +941,12 @@ export function OpenUILiveView({
 		}
 		setConversations((prev) => prev.filter((x) => x.id !== c.id))
 		if (c.id === activeConversationId) {
+			activeConversationIdRef.current = null
 			setActiveConversationId(null)
 			setActiveConversationTitle("")
 			setTurns([])
+			setError(null)
 			setOpenuiResponse("")
-			setRawText("")
 			setThinkingText("")
 			setPrompt("")
 			setCheckpoint(null)
@@ -951,6 +1001,8 @@ export function OpenUILiveView({
 						type="button"
 						onClick={() => {
 							setActiveConversationId(c.id)
+							activeConversationIdRef.current = c.id
+							setError(null)
 							try {
 								window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, c.id)
 							} catch {}
@@ -1078,16 +1130,17 @@ export function OpenUILiveView({
 					</div>
 				</aside>
 			)}
-			<div className="min-w-0 flex-1 overflow-y-auto">
-			<div className={cn("w-full space-y-4 pb-3", !(historyOpen || historyClosing) && "mx-auto max-w-6xl")}>
+			<div className="relative min-h-0 min-w-0 flex-1">
+			<div ref={conversationScrollRef} className="h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain">
+			<div ref={conversationContentRef} className={cn("w-full space-y-4 pb-3", !(historyOpen || historyClosing) && "mx-auto max-w-6xl")}>
 			{/* Hero Header */}
-			<div className="sticky top-3 z-[4] rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5 shadow-xl">
+			<div className="sticky top-0 z-[4] rounded-2xl border border-[#225b51]/60 bg-gradient-to-r from-[#0a1c1b] via-[#0c151d] to-[#1a130b] p-5 shadow-xl">
 				{/* Composer inside banner: writing area on top, controls in the bottom row */}
 				<div>
 					<form
 						onSubmit={(e) => {
 							e.preventDefault()
-							void runStream(prompt, undefined, undefined, viewMode === "raw" ? "chat" : "openui")
+							void runStream(prompt)
 						}}
 					>
 						<textarea
@@ -1143,65 +1196,10 @@ export function OpenUILiveView({
 								)}
 							</div>
 							<div className="flex flex-wrap items-center gap-2">
-								<div ref={modeBarRef} className="relative flex items-center rounded-xl border border-[#1f303a] bg-[#080d12] p-1">
-									<span
-										aria-hidden="true"
-										className={cn(
-											"absolute top-1 bottom-1 rounded-lg motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out",
-											viewMode === "ui" && "bg-[#0d2725]",
-											viewMode === "raw" && "bg-[#2c2111]",
-											viewMode === "source" && "bg-[#14232e]",
-										)}
-										style={modeThumb ? { left: modeThumb.left, width: modeThumb.width, opacity: 1 } : { opacity: 0 }}
-									/>
-									<button
-										type="button"
-										ref={(el) => {
-											modeButtonRefs.current.ui = el
-										}}
-										onClick={() => setViewMode("ui")}
-										className={cn(
-											"relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
-											viewMode === "ui" ? "text-[#75e4c7]" : "text-[#80969e] hover:text-white",
-										)}
-									>
-										<Zap className="h-3.5 w-3.5" />
-										Live UI
-									</button>
-									<button
-										type="button"
-										ref={(el) => {
-											modeButtonRefs.current.raw = el
-										}}
-										onClick={() => {
-											setViewMode("raw")
-											if (!chatLiveStreamed) {
-												void runStream(prompt, undefined, selectedCaseId || undefined, "chat")
-											}
-										}}
-										className={cn(
-											"relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
-											viewMode === "raw" ? "text-[#f0c77f]" : "text-[#80969e] hover:text-white",
-										)}
-									>
-										<MessageSquareText className="h-3.5 w-3.5" />
-										Typical Chat
-									</button>
-									<button
-										type="button"
-										ref={(el) => {
-											modeButtonRefs.current.source = el
-										}}
-										onClick={() => setViewMode("source")}
-										className={cn(
-											"relative z-10 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
-											viewMode === "source" ? "text-[#c7d3d6]" : "text-[#80969e] hover:text-white",
-										)}
-									>
-										<Code2 className="h-3.5 w-3.5" />
-										OpenUI Lang
-									</button>
-								</div>
+				<span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#1f303a] bg-[#080d12] px-3 text-xs font-bold text-[#75e4c7]">
+					<Zap className="h-3.5 w-3.5" />
+					Live UI
+				</span>
 						{isStreaming ? (
 							<button
 								type="button"
@@ -1215,7 +1213,7 @@ export function OpenUILiveView({
 						) : prompt.trim() ? (
 							<button
 								type="submit"
-								aria-label={viewMode === "raw" ? "Stream Chat" : "Stream UI"}
+								aria-label="Stream UI"
 								className="relative inline-flex h-9 items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-emerald-600 px-3.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
 							>
 								<Send className="h-3.5 w-3.5" />
@@ -1259,8 +1257,6 @@ export function OpenUILiveView({
 								{turn.assistantText ? (
 									turn.viewMode === "raw" ? (
 										<MarkdownContent markdown={turn.assistantText} />
-									) : turn.viewMode === "source" ? (
-										<pre className="max-h-64 overflow-auto rounded-xl border border-[#1c2a33] bg-[#060a0e] p-3 font-mono text-[10px] leading-relaxed text-[#a8bcc3]">{turn.assistantText}</pre>
 									) : (
 										<Renderer
 											library={corridorOpenUILibrary}
@@ -1273,7 +1269,11 @@ export function OpenUILiveView({
 										/>
 									)
 								) : (
-									<p className="text-[11px] text-[#81949a]">No response was saved for this message.</p>
+									<p className="text-[11px] text-[#81949a]">
+										{isStreaming && localStreamConversationIdRef.current === activeConversationId
+											? "Waiting for the live response below..."
+											: "No response was saved for this message."}
+									</p>
 								)}
 							</div>
 						</div>
@@ -1289,13 +1289,10 @@ export function OpenUILiveView({
 			)}
 
 			{/* Main Streaming Surface */}
-			<div
-				className={cn(
-					"transition-all duration-300",
-					burning && "scale-[0.985] opacity-40 blur-[1px]",
-				)}
+			{showActiveStream && <div
+				className="transition-all duration-300"
 			>
-				{viewMode === "ui" && (
+
 					<div className="space-y-3">
 						{(isStreaming || thinkingText) && (
 							<div className="overflow-hidden rounded-xl border border-[#1c2a33] bg-[#0b1218]">
@@ -1320,7 +1317,7 @@ export function OpenUILiveView({
 										)}
 										{isStreaming
 											? openuiResponse
-												? "Streaming live OpenUI Lang interface..."
+								? "Building the Live UI..."
 												: "Model thinking in real time..."
 											: "Reasoning trace"}
 										{thinkingText && (
@@ -1341,6 +1338,7 @@ export function OpenUILiveView({
 								)}
 							</div>
 						)}
+						<div className={cn("openui-live-surface", isStreaming && "openui-live-surface-streaming")}>
 						<Renderer
 							library={corridorOpenUILibrary}
 							toolProvider={openuiToolProvider}
@@ -1360,103 +1358,29 @@ export function OpenUILiveView({
 								void handleOpenUIAction(evt)
 							}}
 						/>
+						</div>
 					</div>
-				)}
 
-				{viewMode === "raw" && (
-					<div className="rounded-2xl border border-[#674b23] bg-[#16110a] p-5 space-y-4">
-						<div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#3a2b14] pb-3">
-							<div>
-								<div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#f0c77f]">
-									Typical AI Chat Response (Wall of Text)
-								</div>
-								<p className="mt-0.5 text-xs text-[#b7a588]">
-									Hard to scan, nothing clickable, no inline approval gate.
-								</p>
-							</div>
-							<button
-								type="button"
-								onClick={handleBurnToggle}
-								className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-600 to-red-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-lg shadow-orange-950/60 transition-transform hover:scale-[1.02]"
-							>
-								<Flame className="h-4 w-4" />
-								Burn this into OpenUI
-							</button>
-						</div>
-						{isStreaming && (
-							<div className="overflow-hidden rounded-xl border border-[#3a2b14] bg-[#0b1218]">
-								<div className="flex items-center gap-2 px-3.5 py-2 text-[11px] font-semibold text-[#f0c77f]">
-									<WaveSpinner
-										pattern="square4x4"
-										dotShape="rounded"
-										size="xs"
-										color="warning"
-										animation="horizontal"
-										duration={0.9}
-										aria-label="Model thinking"
-									/>
-									{rawText ? "Streaming plain-text LLM response..." : "Model thinking in real time..."}
-								</div>
-								{thinkingText && (
-									<div className="max-h-32 overflow-y-auto border-t border-[#3a2b14] bg-[#080d12] px-3.5 py-2 font-mono text-[11px] leading-relaxed text-[#9cb0b7] whitespace-pre-wrap">
-										{thinkingText}
-									</div>
-								)}
-							</div>
-						)}
-						<div className="text-sm leading-relaxed text-[#e6dac4]">
-							{rawText ? (
-								<MarkdownContent markdown={rawText} />
-							) : (
-								"Run a prompt to compare raw text vs. streaming OpenUI."
-							)}
-						</div>
-					</div>
-				)}
-
-				{viewMode === "source" && (
-					<div className="overflow-hidden rounded-2xl border border-[#1c2a33] bg-[#060a0e]">
-						<div className="flex items-center justify-between border-b border-[#1c2a33] px-4 py-2.5">
-							<span className="font-mono text-[11px] font-bold text-[#75e4c7]">
-								Streaming OpenUI Lang Program ({openuiResponse.length} chars)
-							</span>
-							<button
-								type="button"
-								onClick={() => setViewMode("ui")}
-								className="text-[11px] font-semibold text-[#9cb0b7] hover:text-white"
-							>
-								Back to rendered UI →
-							</button>
-						</div>
-						<pre className="max-h-[520px] overflow-auto p-4 font-mono text-[11.5px] leading-relaxed text-[#c9e6df]">
-							{openuiResponse || "// Waiting for OpenUI Lang stream…"}
-						</pre>
-					</div>
-				)}
-
-				{viewMode === "log" && (
-					<div className="rounded-2xl border border-[#1c2a33] bg-[#080d12] p-4">
-						<div className="mb-3 flex items-center justify-between border-b border-[#1c2a33] pb-2">
-							<h2 className="text-xs font-bold uppercase tracking-[0.14em] text-[#9cb0b7]">Live OpenUI Action Log</h2>
-							<span className="text-[10px] text-[#7c929a]">Latest {actionLog.length} actions</span>
-						</div>
-						{actionLog.length === 0 ? (
-							<p className="text-xs text-[#80969e]">No OpenUI actions yet. Flag a fee or make a settlement decision to see it here.</p>
-						) : (
-							<div className="space-y-2">
-								{actionLog.map((entry) => (
-									<div key={entry.id} className="flex items-start gap-2 rounded-lg border border-[#152028] bg-[#0b1218] px-3 py-2 text-xs text-[#c7d3d6]">
-										<CheckCircle2 className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", entry.status === "ok" ? "text-[#75e4c7]" : entry.status === "warn" ? "text-[#f0c77f]" : "text-[#80969e]")} />
-										<span className="font-mono text-[10px] text-[#6d838b]">{entry.ts}</span>
-										<span>{entry.message}</span>
-									</div>
-								))}
-							</div>
-						)}
-					</div>
-				)}
+			</div>}
 			</div>
 			</div>
+			{showJumpToLatest && (
+				<button
+					type="button"
+					aria-label="Jump to latest message"
+					onClick={() => {
+						const node = conversationScrollRef.current
+						if (!node) return
+						followConversationRef.current = true
+						setShowJumpToLatest(false)
+						node.scrollTop = node.scrollHeight
+					}}
+					className="absolute bottom-4 right-4 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#35695e] bg-[#0d2725] px-3 py-2 text-[11px] font-semibold text-emerald-400 shadow-lg shadow-black/40 transition-colors hover:bg-[#12342e]"
+				>
+					<ArrowDown className="h-3.5 w-3.5" />
+					Jump to latest
+				</button>
+			)}
 			</div>
 		</div>
 	)

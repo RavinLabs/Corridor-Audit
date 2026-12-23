@@ -78,9 +78,20 @@ Frankfurter is queried for ECB reference rates, with bundled fallback values whe
 
 [`src/core/llm/providers.ts`](../src/core/llm/providers.ts) routes agent inference to NVIDIA NIM, Gemini, Groq, OpenRouter, OpenAI, Anthropic, or Ollama. The Settings view can request model lists through server-side provider discovery. A working key/endpoint is required for agent execution; no offline demo runner or bundled scenario executor is included in the current code.
 
+## OpenUI Live (`/workspace/openui-live`)
+
+OpenUI Live is an embedded, interactive LLM workspace built on `@openuidev/lang-core@1.3.1`, `@openuidev/react-lang@1.3.1`, and `@openuidev/react-ui@0.20.7` (exact pinned). It streams live LLM-generated **OpenUI Lang** into interfaces from a 106-component, 12-group library: 86 unique upstream general/chat components plus 20 app-specific settlement and visual components. Real case interfaces are grounded in the same `casesById` orchestrator state, with zero template fallbacks. The model chooses components to fit the request and supplied information; it does not use the whole library at once or invent facts and image URLs.
+
+- **Streaming:** `POST /api/openui/stream` emits newline-delimited JSON (`meta`, `thinking`, `replace`, `error`, `done`) for 7 provider families, with one-pass schema repair, uncapped reasoning, and a 2,000 ms checkpoint throttle.
+- **Persistence:** `openui_conversations`, `openui_messages`, and `openui_checkpoints` store workspace-scoped threads, LLM memory (last 12 messages), and interruptible partial output (`Stop` → `Continue`), with work-based auto-naming that never overwrites manual renames.
+- **History & UX:** an inline push panel beside the middle column with grouped rows (Today / Previous 7 days / Older / Archived), rename / archive / restore / delete-permanent actions, a sticky composer banner, one Live UI surface, and full light/dark parity.
+- **Action closure:** rendered components open `CaseInspectorModal` / Raw Vault, post `openui.fee_flag` audit events, and resolve durable approval breakpoints.
+
+Full engineering documentation: [`docs/openui/README.md`](./openui/README.md) (10 documents, Mermaid diagrams, SVG figures, ADRs, complete 61-commit chronology).
+
 ## API surface
 
-Implemented App Router endpoints (33 route files) include `/api/health`, `/api/events` (SSE), `/api/history`, `/api/audit/upload`, `/api/webhooks/inbound`, `/api/webhooks/email`, `/api/ingestions/*`, `/api/integrations/*`, `/api/settings/*`, `/api/breakpoints/[caseId]/resolve`, `/api/report` & `/api/report/[caseId]` (`.pdf`, `.csv`, `.txt`, `.json` + `?preview=1`), `/api/queue/dead-letters*`, `/api/audit-log`, `/api/auth/*`, `/api/profile`, `/api/runtime/status`, and `/api/terminal`. See the full endpoint contract in [`docs/developer/api-reference.md`](./developer/api-reference.md).
+Implemented App Router endpoints (38 route files) include `/api/health`, `/api/events` (SSE), `/api/history`, `/api/audit/upload`, `/api/webhooks/inbound`, `/api/webhooks/email`, `/api/ingestions/*`, `/api/integrations/*`, `/api/settings/*`, `/api/breakpoints/[caseId]/resolve`, `/api/report` & `/api/report/[caseId]` (`.pdf`, `.csv`, `.txt`, `.json` + `?preview=1`), `/api/queue/dead-letters*`, `/api/audit-log`, `/api/auth/*`, `/api/profile`, `/api/runtime/status`, `/api/terminal`, and `/api/openui/*` (`stream`, `conversations`, `conversations/[id]`, `conversations/[id]/checkpoint`, `fee-flags`). See the full endpoint contract in [`docs/developer/api-reference.md`](./developer/api-reference.md) and [`docs/openui/05-developer-api-reference.md`](./openui/05-developer-api-reference.md).
 
 The terminal is an application command console with an allowlist; it does not execute arbitrary operating-system shell commands.
 

@@ -31,7 +31,7 @@ export function Cta() {
               <div>
                 <div className="flex items-center gap-3">
                   <span className="font-mono text-[10px] font-bold tracking-[0.18em] text-lp-accent">
-                    08
+                    09
                   </span>
                   <span className="h-px w-9 bg-lp-accent-line" aria-hidden="true" />
                   <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-lp-faint">

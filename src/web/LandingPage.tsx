@@ -7,6 +7,7 @@ import {
   Cta,
   Features,
   Hero,
+  OpenUI,
   Pipeline,
   Providers,
   Security,
@@ -22,7 +23,8 @@ const sections = [
   { id: 'formats', label: 'Formats', number: '05' },
   { id: 'analytics', label: 'Analytics', number: '06' },
   { id: 'settings', label: 'Control', number: '07' },
-  { id: 'cta', label: 'Run', number: '08' },
+  { id: 'openui', label: 'OpenUI Live', number: '08' },
+  { id: 'cta', label: 'Run', number: '09' },
 ];
 
 export default function LandingPage() {
@@ -47,6 +49,7 @@ export default function LandingPage() {
         <Providers />
         <CorridorSummary />
         <Settings />
+        <OpenUI />
         <Cta />
       </main>
 
