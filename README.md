@@ -6,6 +6,25 @@
   <strong>Cross-Border Settlement, FX Spread &amp; Hidden-Fee Forensics powered by Concurrent Mozaik Agents &amp; Live OpenUI Lang</strong>
 </p>
 
+<div align="center">
+
+# 🏆 FIRST PLACE WINNER
+
+![Hackathon Winner](https://img.shields.io/badge/JigJoy_AI_Hackathon_2026-1st_Place-D4AF37?style=for-the-badge)
+
+### Black Friday AI Hackathon 2026
+
+**CorridorAudit · Harness Club · Solo Developer**
+
+152 Registered Builders · 49 Teams · 33 Projects
+
+Awarded December 2026
+
+[Official Hackathon Website](https://build.jigjoy.ai/)
+
+</div>
+
+
 <p align="center">
   <a href="https://www.burnthechat.com/">Burn The Chat (OpenUI Buildathon) · Application Track</a> ·
   Built on <code>@openuidev/react-lang@1.3.1</code> &amp; <code>@mozaik-ai/core@6.0.0</code> ·
