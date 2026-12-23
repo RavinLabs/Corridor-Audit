@@ -324,6 +324,7 @@ All files in: `dataset/upload-one-at-a-time/case-2026-*.json`
 ## License & Governance
 - **License:** MIT — see [LICENSE](./LICENSE)
 - **Third-Party Notices & Licenses:** [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)
+- **Refresh the dependency license index:** Run `npm run licenses:update` after changing dependencies. Run `npm run licenses:check` to verify it; package creation runs this check automatically.
 - **Security Policy:** [SECURITY.md](./SECURITY.md)
 - **Contributing:** [CONTRIBUTING.md](./CONTRIBUTING.md)
 - **Code of Conduct:** [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)

@@ -16,6 +16,7 @@
 		"package.json",
 		"README.md",
 		"LICENSE",
+		"THIRD_PARTY_NOTICES.md",
 		"CHANGELOG.md"
 	],
 	"engines": {
@@ -31,10 +32,12 @@
 		"cli": "node dist/cli.js",
 		"test": "node --import tsx --test tests/*.test.ts",
 		"typecheck": "tsc --noEmit",
+		"licenses:update": "node scripts/update-third-party-notices.mjs",
+		"licenses:check": "node scripts/update-third-party-notices.mjs --check",
 		"openui:spec": "tsx scripts/generate-openui-spec.mjs",
 		"openui:smoke": "tsx scripts/openui-smoke.mjs",
 		"db:backup": "tsx src/operations/backup-database.ts",
-		"prepack": "npm run build",
+		"prepack": "npm run licenses:check && npm run build",
 		"postinstall": "node -e \"console.log('\\n🚀 CorridorAudit installed! Run:\\n  corridor-audit <file>  # CLI audit\\n  npm run dev          # Web workbench\\n  npm run dev:web      # Landing page\\n')\""
 	},
 	"keywords": [
